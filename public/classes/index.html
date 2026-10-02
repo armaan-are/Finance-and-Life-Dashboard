@@ -1,0 +1,25 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>Classes · Lifepane</title>
+    <link rel="stylesheet" href="/classes/base.css?v=20260924-classes-1">
+    <link rel="stylesheet" href="/course-authoring.css?v=20260924-classes-1">
+    <link rel="stylesheet" href="/classes/styles.css?v=20260924-classes-1">
+  </head>
+  <body>
+    <div id="classes-app"></div>
+    <dialog class="new-class-dialog" data-new-class-dialog>
+      <form data-new-class-form>
+        <div class="new-class-head"><div><p>New class page</p><h2>Create a class</h2></div><button type="button" data-close-new-class>Close</button></div>
+        <label>Course code<input name="code" required placeholder="COURSE 101"></label>
+        <label>Course name<input name="name" required placeholder="Introduction to Computing"></label>
+        <label>Description<input name="description" placeholder="Optional short description"></label>
+        <button class="primary-button" type="submit">Create class page</button>
+      </form>
+    </dialog>
+    <script src="/course-authoring.js?v=20260924-classes-1"></script>
+    <script src="/classes/app.js?v=20260924-classes-1"></script>
+  </body>
+</html>

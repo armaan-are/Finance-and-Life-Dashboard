@@ -5,7 +5,7 @@
     <meta name="viewport" content="width=device-width, initial-scale=1">
     <title>Lifepane</title>
     <link rel="icon" href="/favicon.svg" type="image/svg+xml">
-    <link rel="stylesheet" href="/styles.css?v=20260805-life-profile-1">
+    <link rel="stylesheet" href="/styles.css?v=20261001-classes-1">
   </head>
   <body>
     <nav class="tab-bar" aria-label="Lifepane sections">
@@ -67,14 +67,14 @@
         <span>Work</span>
       </a>
       <span class="tab-divider" aria-hidden="true"></span>
-      <a class="tab" href="#class" data-page-link="class">
+      <a class="tab" href="#classes" data-page-link="classes">
         <span class="tab-icon" aria-hidden="true">
           <svg viewBox="0 0 24 24">
             <path d="M4 5.5h6.5a3 3 0 0 1 3 3V19a3 3 0 0 0-3-3H4z"/>
-            <path d="M20 5.5h-6.5a3 3 0 0 0-3 3V19a3 3 0 0 1 3-3H20z"/>
+            <path d="M20 5.5h-6.5a3 3 0 0 0-3 3V19a3 3 0 0 1 3-3H20zM17 2v6M14 5h6"/>
           </svg>
         </span>
-        <span>Class</span>
+        <span>Classes</span>
       </a>
     </nav>
     <main aria-label="Lifepane workspace">
@@ -415,12 +415,27 @@
         </section>
       </section>
       <section class="work-page page-view" data-page="work" aria-labelledby="work-title" hidden>
-        <div class="finance-head">
-          <h1 id="work-title">Work</h1>
+        <div class="finance-head work-header">
+          <div class="work-title-block">
+            <h1 id="work-title">Work</h1>
+            <div class="work-source-status" data-internship-source-status aria-live="polite">Checking Summer 2027 internships…</div>
+          </div>
           <div class="work-actions">
-            <input class="ledger-input work-search" type="search" placeholder="Search applications" data-work-search>
-            <button class="add-button" type="button" data-open-work-sankey>Flow</button>
-            <button class="add-button" type="button" data-add-work-application>Add</button>
+            <label class="work-search-field">
+              <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="6.5"></circle><path d="m16 16 4 4"></path></svg>
+              <input class="ledger-input work-search" type="search" placeholder="Search applications" aria-label="Search applications" data-work-search>
+            </label>
+            <button class="add-button work-notification-button" type="button" data-open-internship-queue aria-label="Open new internship queue">
+              Find internships <span data-internship-notification-count>0</span>
+            </button>
+            <div class="work-autopilot-quick" aria-label="Internship autopilot controls" hidden>
+              <label><span>Applications</span><input class="ledger-input" type="number" min="1" max="1000" value="1000" data-work-autopilot-quick-target></label>
+              <button class="add-button save-budget work-autopilot-quick-button" type="button" data-start-work-autopilot-quick>Start auto-apply</button>
+              <button class="add-button work-autopilot-quick-pause" type="button" data-pause-work-autopilot-quick disabled>Pause</button>
+            </div>
+            <button class="add-button work-agent-button" type="button" data-open-work-agent hidden>Agent details</button>
+            <button class="add-button work-flow-button" type="button" data-open-work-sankey>Flow</button>
+            <button class="add-button work-add-button" type="button" data-add-work-application>+ Add application</button>
           </div>
         </div>
         <section class="work-summary" aria-label="Application stats">
@@ -450,22 +465,32 @@
             <h2 id="work-applications-title">Applications</h2>
             <span data-work-count-label></span>
           </div>
-          <div class="work-table-head" aria-hidden="true">
-            <span>Company</span>
-            <span>Role</span>
-            <span>Status</span>
-            <span>Applied</span>
-            <span>Deadline</span>
-            <span>Portal</span>
-            <span>Notes</span>
+          <div class="work-table-scroll">
+            <table class="work-table">
+              <thead>
+                <tr>
+                  <th scope="col">Company</th>
+                  <th scope="col">Role</th>
+                  <th scope="col">Status</th>
+                  <th scope="col">Applied</th>
+                  <th scope="col">Deadline</th>
+                  <th scope="col">Portal</th>
+                  <th scope="col">Notes</th>
+                  <th scope="col" aria-label="Actions"></th>
+                </tr>
+              </thead>
+              <tbody data-work-list aria-label="Application tracker"></tbody>
+            </table>
           </div>
-          <div class="ledger-list work-list" data-work-list aria-label="Application tracker"></div>
         </section>
       </section>
-      <section class="class-page page-view" data-page="class" aria-labelledby="class-title" hidden>
+      <section class="class-page study-native-page page-view" data-page="class" aria-label="Class library" hidden>
+        <div class="legacy-class-ui" hidden>
+        <section class="class-picker" aria-label="Choose a class">
+          <div class="class-tabs" data-class-tabs></div>
+        </section>
         <section class="ledger class-header-card" aria-label="Class dashboard header">
           <div class="class-header-main">
-            <div class="class-tabs" data-class-tabs aria-label="Classes"></div>
             <h1 id="class-title" data-class-title>Class</h1>
             <div class="class-description" data-class-description>No material imported yet.</div>
           </div>
@@ -530,6 +555,10 @@
           </div>
           <div class="class-coding-list" data-class-coding-questions></div>
         </section>
+        </div>
+      </section>
+      <section class="class-page study-native-page page-view" data-page="classes" aria-label="Custom class pages" hidden>
+        <iframe class="study-native-frame" src="/classes/index.html" title="Custom class pages"></iframe>
       </section>
     </main>
     <dialog class="budget-dialog class-dialog" data-class-settings-dialog>
@@ -539,6 +568,16 @@
       </div>
       <form class="class-add-form" data-class-add-form>
         <input class="ledger-input" name="name" type="text" placeholder="Class name" required>
+        <select class="ledger-select" name="icon" aria-label="Icon for new class">
+          <option value="book">Book</option>
+          <option value="code">Code</option>
+          <option value="calculator">Calculator</option>
+          <option value="flask">Science</option>
+          <option value="globe">World</option>
+          <option value="palette">Art</option>
+          <option value="music">Music</option>
+          <option value="language">Language</option>
+        </select>
         <button class="add-button save-budget" type="submit">Add</button>
       </form>
       <div class="class-management-list" data-class-management-list></div>
@@ -648,14 +687,165 @@
       <div class="sankey-transactions-summary" data-sankey-transactions-summary></div>
       <div class="sankey-transactions-list" data-sankey-transactions-list></div>
     </dialog>
-    <dialog class="budget-dialog sankey-dialog" data-work-sankey-dialog>
+    <dialog class="budget-dialog sankey-dialog finance-sankey-dialog work-sankey-dialog" data-work-sankey-dialog>
       <form class="budget-form" method="dialog">
         <div class="budget-dialog-head">
           <h2>Application Flow</h2>
           <button class="delete-row" type="button" data-close-work-sankey aria-label="Close application flow">x</button>
         </div>
-        <div class="sankey-chart" data-work-sankey-chart></div>
+        <div class="sankey-chart finance-sankey-chart" data-work-sankey-chart></div>
       </form>
+    </dialog>
+    <dialog class="budget-dialog internship-queue-dialog" data-internship-queue-dialog aria-labelledby="internship-finder-title">
+      <div class="budget-dialog-head internship-queue-head">
+        <div>
+          <h2 id="internship-finder-title">Internship finder</h2>
+          <p data-internship-queue-summary>Newest opportunities first</p>
+          <div class="internship-queue-filters" aria-label="Filter internships">
+            <button class="internship-filter is-active" type="button" data-internship-filter="all" aria-pressed="true">All</button>
+            <button class="internship-filter" type="button" data-internship-filter="recent" aria-pressed="false">Past 3 days</button>
+          </div>
+        </div>
+        <button class="delete-row" type="button" data-close-internship-queue aria-label="Close internship finder">×</button>
+      </div>
+      <div class="internship-queue-progress" aria-hidden="true"><span data-internship-queue-progress></span></div>
+      <div class="internship-queue-card" data-internship-queue-card></div>
+      <div class="internship-queue-footer">
+        <a class="internship-source-link" href="https://github.com/SimplifyJobs/Summer2027-Internships" target="_blank" rel="noreferrer">SimplifyJobs source</a>
+        <div class="internship-pagination">
+          <button class="add-button" type="button" data-internship-previous aria-label="Previous internship">←</button>
+          <button class="add-button" type="button" data-internship-next aria-label="Next internship">Next →</button>
+        </div>
+      </div>
+    </dialog>
+    <dialog class="budget-dialog work-agent-dialog" data-work-agent-dialog aria-labelledby="work-agent-title" hidden>
+      <div class="budget-dialog-head work-agent-dialog-head">
+        <div>
+          <h2 id="work-agent-title">Internship autopilot</h2>
+          <p>Watch every application, answer blockers, and keep the queue moving.</p>
+        </div>
+        <button class="delete-row" type="button" data-close-work-agent aria-label="Close application agent">×</button>
+      </div>
+      <div class="work-agent-layout">
+        <form class="work-agent-setup" data-work-agent-form>
+          <div class="work-agent-section-head">
+            <h3>Autopilot controls</h3>
+            <span data-work-agent-policy>Review mode</span>
+          </div>
+          <section class="work-agent-autopilot" aria-labelledby="work-agent-autopilot-title">
+            <div class="work-agent-section-head">
+              <h3 id="work-agent-autopilot-title">Internship autopilot</h3>
+              <span data-work-agent-autopilot-state>Off</span>
+            </div>
+            <p>Continues until the confirmed-submission goal is reached or the saved queue is exhausted. Each application gets a tailored resume; unsupported facts and human verification are parked for review.</p>
+            <div class="work-agent-autopilot-controls">
+              <label>Submission goal<input class="ledger-input" name="autopilotTarget" type="number" min="1" max="1000" value="1000"></label>
+              <button class="add-button save-budget" type="button" data-start-work-autopilot>Start autopilot</button>
+              <button class="add-button" type="button" data-pause-work-autopilot>Pause</button>
+            </div>
+            <div class="work-agent-autopilot-progress"><span data-work-agent-autopilot-progress></span></div>
+            <small data-work-agent-autopilot-status>Save a complete profile and enable automatic submission before starting.</small>
+          </section>
+
+          <details class="work-agent-settings-group">
+            <summary><span>Applicant profile</span><small>Confirmed facts only</small></summary>
+            <div class="work-agent-settings-body">
+              <div class="work-agent-form-grid">
+                <label>Email<input class="ledger-input" name="email" type="email" autocomplete="email"></label>
+                <label>Phone<input class="ledger-input" name="phone" type="tel" autocomplete="tel"></label>
+                <label>Preferred name<input class="ledger-input" name="preferredName" type="text"></label>
+                <label>Street address<input class="ledger-input" name="addressStreet1" type="text" autocomplete="address-line1"></label>
+                <label>Apartment/unit<input class="ledger-input" name="addressStreet2" type="text" autocomplete="address-line2"></label>
+                <label>City<input class="ledger-input" name="addressCity" type="text" autocomplete="address-level2"></label>
+                <label>State<input class="ledger-input" name="addressState" type="text" autocomplete="address-level1"></label>
+                <label>ZIP code<input class="ledger-input" name="addressZip" type="text" autocomplete="postal-code"></label>
+                <label>Country<input class="ledger-input" name="addressCountry" type="text" autocomplete="country-name" value="United States"></label>
+                <label class="wide" hidden>Legacy address<input class="ledger-input" name="address" type="text"></label>
+                <label>LinkedIn<input class="ledger-input" name="linkedin" type="url"></label>
+                <label>GitHub<input class="ledger-input" name="github" type="url"></label>
+                <label>Portfolio<input class="ledger-input" name="portfolio" type="url"></label>
+                <label>Graduation date<input class="ledger-input" name="graduationDate" type="text" placeholder="May 2027"></label>
+                <label>School<input class="ledger-input" name="school" type="text"></label>
+                <label>Major<input class="ledger-input" name="major" type="text"></label>
+                <label>GPA<input class="ledger-input" name="gpa" type="text" inputmode="decimal"></label>
+                <label>Citizenship<input class="ledger-input" name="citizenship" type="text" value="United States citizen"></label>
+                <label>Work authorization<input class="ledger-input" name="workAuthorization" type="text" placeholder="Leave blank until confirmed"></label>
+                <label>Sponsorship<input class="ledger-input" name="sponsorship" type="text" placeholder="Leave blank until confirmed"></label>
+                <label class="wide">Preferred locations<textarea class="ledger-input" name="preferredLocations" rows="3"></textarea></label>
+                <label class="wide">Location rule<textarea class="ledger-input" name="locationRule" rows="2"></textarea></label>
+                <label class="wide">Short-answer voice<textarea class="ledger-input" name="shortAnswerStyle" rows="2"></textarea></label>
+              </div>
+              <div class="work-agent-checks">
+                <label><input name="automaticSubmission" type="checkbox"> <span><strong>Auto-submit completed applications</strong><small>Each new run records this permission before it starts.</small></span></label>
+                <label><input name="certificationAuthorized" type="checkbox"> <span><strong>Certify confirmed facts</strong><small>Allows accuracy attestations, never unknown legal answers.</small></span></label>
+                <label><input name="useChromePasswordManager" type="checkbox" checked> <span><strong>Create ATS accounts</strong><small>Passwords remain in macOS Keychain.</small></span></label>
+                <label><input name="declineVoluntaryDemographics" type="checkbox" checked> <span><strong>Decline optional demographics</strong><small>Uses the employer’s prefer-not-to-answer choice.</small></span></label>
+              </div>
+            </div>
+          </details>
+
+          <details class="work-agent-settings-group">
+            <summary><span>Resume & transcript</span><small data-work-agent-model-status>Checking tailoring engine…</small></summary>
+            <div class="work-agent-settings-body">
+              <section class="work-agent-transcript" aria-labelledby="work-agent-transcript-title">
+                <div class="work-agent-section-head">
+                  <h3 id="work-agent-transcript-title">Transcript</h3>
+                  <span data-work-agent-transcript-state>Not saved</span>
+                </div>
+                <div class="work-agent-transcript-controls">
+                  <input name="transcriptFile" type="file" accept="application/pdf,.pdf">
+                  <button class="add-button" type="button" data-upload-work-transcript>Save PDF</button>
+                  <a class="add-button" data-view-work-transcript href="/api/work/agent/transcript" target="_blank" hidden>View saved</a>
+                </div>
+              </section>
+              <label class="work-agent-template-name">Canonical template name<input class="ledger-input" name="templateName" type="text" value="Canonical Resume"></label>
+              <textarea class="work-agent-latex" name="latex" spellcheck="false" placeholder="Paste the complete LaTeX source here"></textarea>
+            </div>
+          </details>
+          <div class="work-agent-form-actions">
+            <span data-work-agent-status aria-live="polite"></span>
+            <button class="add-button save-budget" type="submit">Save settings</button>
+          </div>
+        </form>
+        <section class="work-agent-runs" aria-labelledby="work-agent-runs-title">
+          <section class="work-agent-browser" aria-labelledby="work-agent-browser-title">
+            <div class="work-agent-section-head">
+              <div>
+                <h3 id="work-agent-browser-title">Live application</h3>
+                <span data-work-agent-browser-company>No active application</span>
+              </div>
+              <a class="add-button" data-work-agent-browser-open href="#" target="_blank" rel="noreferrer" hidden>Open browser page</a>
+            </div>
+            <div class="work-agent-browser-frame" data-work-agent-browser-frame data-state="empty">
+              <img data-work-agent-browser-preview alt="Current employer application page" hidden>
+              <div class="work-agent-browser-empty" data-work-agent-browser-empty>
+                <strong>The browser is idle</strong>
+                <span>Start an application or autopilot to watch it work here.</span>
+              </div>
+            </div>
+            <div class="work-agent-browser-step">
+              <span data-work-agent-browser-status>Idle</span>
+              <strong data-work-agent-browser-step>Waiting for an application</strong>
+            </div>
+          </section>
+          <div class="work-agent-section-head work-agent-accounts-head">
+            <h3 id="work-agent-runs-title">Application queue</h3>
+            <span data-work-agent-run-count>0 runs</span>
+          </div>
+          <div class="work-agent-run-list" data-work-agent-run-list></div>
+          <div class="work-agent-terminal">
+            <div class="work-agent-terminal-head">
+              <strong>Agent activity</strong>
+              <span data-work-agent-terminal-status>Idle</span>
+            </div>
+            <pre data-work-agent-terminal-output>No Codex run selected.</pre>
+          </div>
+          <details class="work-agent-settings-group work-agent-accounts">
+            <summary><span>ATS accounts</span><small>Passwords stay in macOS Keychain</small></summary>
+            <div class="work-agent-account-list" data-work-agent-account-list></div>
+          </details>
+        </section>
+      </div>
     </dialog>
     <dialog class="budget-dialog loan-dialog" data-loan-dialog>
       <form class="budget-form" method="dialog" data-loan-form>
@@ -953,7 +1143,7 @@
               <option value="debt">Debt</option>
               <option value="assets">Assets &amp; Spending</option>
               <option value="work">Work</option>
-              <option value="class">Class</option>
+              <option value="classes">Classes</option>
             </select>
           </label>
           <label class="profile-setting-row">
@@ -1061,6 +1251,7 @@
     </dialog>
     <script src="/vendor/d3/d3.min.js"></script>
     <script src="/vendor/d3-sankey/d3-sankey.min.js"></script>
-    <script src="/app.js?v=20260805-life-profile-1"></script>
+    <script src="/local-classes.js"></script>
+    <script src="/app.js?v=20260924-universal-classes-1"></script>
   </body>
 </html>

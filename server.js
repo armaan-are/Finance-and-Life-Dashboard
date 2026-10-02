@@ -1,8 +1,13 @@
-import { execFileSync } from "node:child_process";
-import { createReadStream, existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { execFileSync, spawn } from "node:child_process";
+import { createHash, randomBytes } from "node:crypto";
+import { copyFileSync, createReadStream, existsSync, mkdirSync, readFileSync, unlinkSync, writeFileSync } from "node:fs";
 import { createServer } from "node:http";
 import { extname, isAbsolute, join, normalize, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
+import { certification, finalAction, reusableQuestion } from './scripts/application-policy.mjs';
+import { compilePdf, compilerPath } from './scripts/resume-pdf.mjs';
+import { canDraft, draftAnswers } from './scripts/draft-answers.mjs';
+import { chooseNavigationAction } from './scripts/ai-navigation.mjs';
 
 const root = fileURLToPath(new URL(".", import.meta.url));
 const configuredEnvPath = process.env.LIFE_PORTAL_ENV_PATH;
@@ -49,6 +54,36 @@ const configuredDataDir = process.env.LIFE_PORTAL_DATA_DIR || "data";
 const dataDir = isAbsolute(configuredDataDir) ? configuredDataDir : resolve(root, configuredDataDir);
 const dbPath = join(dataDir, "life-portal.sqlite");
 const profilePhotoPath = join(dataDir, "profile-photo.jpg");
+const workArtifactsDir = join(dataDir, "work-artifacts");
+const workTranscriptPath = join(workArtifactsDir, "confirmed-transcript.pdf");
+const codexRunsDir = join(workArtifactsDir, "codex-runs");
+const codexModel = "gpt-5.5";
+const activeCodexRuns = new Map();
+const activeBrowserRuns = new Map();
+const workerToken = process.env.LIFEPANE_TEST_WORKER_TOKEN || randomBytes(32).toString('hex');
+let autopilotWakeProcess = null;
+
+function workRunPreviewPath(runId) {
+  return join(workArtifactsDir, `application-run-${Number(runId)}-browser.jpg`);
+}
+
+function startAutopilotWakeLock() {
+  if (process.platform !== 'darwin' || process.env.LIFEPANE_DISABLE_WAKE_LOCK === '1' || autopilotWakeProcess?.exitCode === null) return;
+  if (!existsSync('/usr/bin/caffeinate')) return;
+  const child = spawn('/usr/bin/caffeinate', ['-dimsu'], { stdio: 'ignore' });
+  child.on('error', () => {
+    if (autopilotWakeProcess === child) autopilotWakeProcess = null;
+  });
+  child.on('exit', () => {
+    if (autopilotWakeProcess === child) autopilotWakeProcess = null;
+  });
+  autopilotWakeProcess = child;
+}
+
+function stopAutopilotWakeLock() {
+  if (autopilotWakeProcess?.exitCode === null) autopilotWakeProcess.kill('SIGTERM');
+  autopilotWakeProcess = null;
+}
 
 const mimeTypes = {
   ".css": "text/css; charset=utf-8",
@@ -94,6 +129,10 @@ const defaultCategories = {
   ]
 };
 const workStatuses = ["Saved", "Applied", "Screen", "Interview", "Offer", "Rejected", "Withdrawn"];
+const internshipSourceUrl = "https://raw.githubusercontent.com/SimplifyJobs/Summer2027-Internships/dev/README.md";
+const internshipRefreshCooldownMs = 15 * 60 * 1000;
+let internshipRefreshPromise = null;
+let internshipLastRefreshAttempt = 0;
 const plaidStartDate = "2026-06-01";
 const plaidApiHosts = {
   sandbox: "https://sandbox.plaid.com",
@@ -225,6 +264,107 @@ function initDatabase() {
        note TEXT NOT NULL DEFAULT '',
        FOREIGN KEY (application_id) REFERENCES work_applications(id) ON DELETE CASCADE
      );
+     CREATE TABLE IF NOT EXISTS work_internships (
+       source_key TEXT PRIMARY KEY,
+       company TEXT NOT NULL DEFAULT '',
+       role TEXT NOT NULL DEFAULT '',
+       location TEXT NOT NULL DEFAULT '',
+       application_url TEXT NOT NULL DEFAULT '',
+       age TEXT NOT NULL DEFAULT '',
+       source_order INTEGER NOT NULL DEFAULT 0,
+       decision TEXT NOT NULL DEFAULT 'pending',
+       application_id INTEGER,
+       first_seen_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+       last_seen_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+       archived_at TEXT NOT NULL DEFAULT '',
+       FOREIGN KEY (application_id) REFERENCES work_applications(id) ON DELETE SET NULL
+     );
+     CREATE TABLE IF NOT EXISTS work_resume_templates (
+       id INTEGER PRIMARY KEY AUTOINCREMENT,
+       name TEXT NOT NULL DEFAULT 'Primary resume',
+       latex TEXT NOT NULL DEFAULT '',
+       is_default INTEGER NOT NULL DEFAULT 1,
+       created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+       updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
+     );
+     CREATE UNIQUE INDEX IF NOT EXISTS work_resume_templates_singleton
+       ON work_resume_templates ((1));
+     CREATE TABLE IF NOT EXISTS work_resume_versions (
+       id INTEGER PRIMARY KEY AUTOINCREMENT,
+       application_id INTEGER NOT NULL,
+       template_id INTEGER,
+       label TEXT NOT NULL DEFAULT '',
+       latex TEXT NOT NULL DEFAULT '',
+       tex_path TEXT NOT NULL DEFAULT '',
+       pdf_path TEXT NOT NULL DEFAULT '',
+       tailoring_status TEXT NOT NULL DEFAULT 'pending',
+       tailoring_summary TEXT NOT NULL DEFAULT '',
+       keywords_json TEXT NOT NULL DEFAULT '[]',
+       created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+       FOREIGN KEY (application_id) REFERENCES work_applications(id) ON DELETE CASCADE,
+       FOREIGN KEY (template_id) REFERENCES work_resume_templates(id) ON DELETE SET NULL
+     );
+     CREATE TABLE IF NOT EXISTS work_application_runs (
+       id INTEGER PRIMARY KEY AUTOINCREMENT,
+       application_id INTEGER NOT NULL,
+       source_key TEXT NOT NULL DEFAULT '',
+       status TEXT NOT NULL DEFAULT 'draft',
+       current_step TEXT NOT NULL DEFAULT 'Prepared',
+       job_description TEXT NOT NULL DEFAULT '',
+       resume_version_id INTEGER,
+       browser_url TEXT NOT NULL DEFAULT '',
+       review_reason TEXT NOT NULL DEFAULT '',
+       event_log_json TEXT NOT NULL DEFAULT '[]',
+       cli_status TEXT NOT NULL DEFAULT '',
+       cli_output TEXT NOT NULL DEFAULT '',
+       cli_model TEXT NOT NULL DEFAULT 'gpt-5.5',
+       cli_started_at TEXT NOT NULL DEFAULT '',
+       cli_completed_at TEXT NOT NULL DEFAULT '',
+       started_at TEXT NOT NULL DEFAULT '',
+       completed_at TEXT NOT NULL DEFAULT '',
+       created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+       updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+       FOREIGN KEY (application_id) REFERENCES work_applications(id) ON DELETE CASCADE,
+       FOREIGN KEY (resume_version_id) REFERENCES work_resume_versions(id) ON DELETE SET NULL
+     );
+     CREATE TABLE IF NOT EXISTS work_autopilot_batches (
+       id INTEGER PRIMARY KEY AUTOINCREMENT,
+       status TEXT NOT NULL DEFAULT 'paused',
+       target_count INTEGER NOT NULL DEFAULT 1000,
+       last_error TEXT NOT NULL DEFAULT '',
+       cooldown_until TEXT NOT NULL DEFAULT '',
+       started_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+       completed_at TEXT NOT NULL DEFAULT '',
+       updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
+     );
+     CREATE TABLE IF NOT EXISTS work_ats_accounts (
+       id INTEGER PRIMARY KEY AUTOINCREMENT,
+       host TEXT NOT NULL UNIQUE,
+       email TEXT NOT NULL DEFAULT '',
+       keychain_service TEXT NOT NULL DEFAULT '',
+       created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+       last_used_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
+     );
+     CREATE TABLE IF NOT EXISTS work_application_answers (
+       id INTEGER PRIMARY KEY AUTOINCREMENT,
+       run_id INTEGER NOT NULL,
+       question TEXT NOT NULL DEFAULT '',
+       answer TEXT NOT NULL DEFAULT '',
+       source TEXT NOT NULL DEFAULT 'profile',
+       confidence TEXT NOT NULL DEFAULT 'confirmed',
+       needs_review INTEGER NOT NULL DEFAULT 0,
+       created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+       FOREIGN KEY (run_id) REFERENCES work_application_runs(id) ON DELETE CASCADE
+     );
+     CREATE TABLE IF NOT EXISTS work_agent_answer_memory (
+       id INTEGER PRIMARY KEY AUTOINCREMENT,
+       question_key TEXT NOT NULL UNIQUE,
+       question TEXT NOT NULL DEFAULT '',
+       answer TEXT NOT NULL DEFAULT '',
+       use_count INTEGER NOT NULL DEFAULT 0,
+       created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+       updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
+     );
      UPDATE spending
      SET category = 'Alcohol'
      WHERE category = 'Alchohol';`
@@ -280,7 +420,26 @@ function initDatabase() {
     "ALTER TABLE work_applications ADD COLUMN deadline_date TEXT NOT NULL DEFAULT '';",
     "ALTER TABLE work_applications ADD COLUMN portal_url TEXT NOT NULL DEFAULT '';",
     "ALTER TABLE work_applications ADD COLUMN notes TEXT NOT NULL DEFAULT '';",
-    "ALTER TABLE work_applications ADD COLUMN updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP;"
+    "ALTER TABLE work_applications ADD COLUMN updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP;",
+    "ALTER TABLE work_applications ADD COLUMN resume_version_id INTEGER;",
+    "ALTER TABLE work_applications ADD COLUMN automation_status TEXT NOT NULL DEFAULT '';"
+  ]) {
+    try {
+      execFileSync("sqlite3", [dbPath, statement], { stdio: "ignore" });
+    } catch {
+      // Column already exists.
+    }
+  }
+  for (const statement of [
+    "ALTER TABLE work_application_runs ADD COLUMN cli_status TEXT NOT NULL DEFAULT '';",
+    "ALTER TABLE work_application_runs ADD COLUMN cli_output TEXT NOT NULL DEFAULT '';",
+    "ALTER TABLE work_application_runs ADD COLUMN cli_model TEXT NOT NULL DEFAULT 'gpt-5.5';",
+    "ALTER TABLE work_application_runs ADD COLUMN cli_started_at TEXT NOT NULL DEFAULT '';",
+    "ALTER TABLE work_application_runs ADD COLUMN cli_completed_at TEXT NOT NULL DEFAULT '';",
+    "ALTER TABLE work_application_runs ADD COLUMN submit_approved INTEGER NOT NULL DEFAULT 0;",
+    "ALTER TABLE work_application_runs ADD COLUMN autopilot_batch_id INTEGER;",
+    "ALTER TABLE work_application_runs ADD COLUMN autopilot_retry_count INTEGER NOT NULL DEFAULT 0;",
+    "ALTER TABLE work_application_answers ADD COLUMN resolved_at TEXT NOT NULL DEFAULT '';"
   ]) {
     try {
       execFileSync("sqlite3", [dbPath, statement], { stdio: "ignore" });
@@ -291,8 +450,9 @@ function initDatabase() {
 }
 
 function runSql(sql, options = {}) {
-  return execFileSync("sqlite3", [...(options.json ? ["-json"] : []), dbPath, sql], {
-    encoding: "utf8"
+  return execFileSync("sqlite3", ["-cmd", ".timeout 5000", ...(options.json ? ["-json"] : []), dbPath], {
+    encoding: "utf8",
+    input: sql
   });
 }
 
@@ -335,6 +495,985 @@ function normalizeExistingDates() {
 
 function sqlString(value) {
   return `'${String(value).replaceAll("'", "''")}'`;
+}
+
+function decodeHtml(value) {
+  const named = { amp: "&", apos: "'", gt: ">", lt: "<", quot: '"', nbsp: " " };
+  return String(value || "")
+    .replace(/<br\s*\/?\s*>/gi, " · ")
+    .replace(/<[^>]*>/g, "")
+    .replace(/&(#x[0-9a-f]+|#\d+|[a-z]+);/gi, (match, entity) => {
+      if (entity[0] === "#") {
+        const radix = entity[1]?.toLowerCase() === "x" ? 16 : 10;
+        const digits = radix === 16 ? entity.slice(2) : entity.slice(1);
+        const codePoint = Number.parseInt(digits, radix);
+        return Number.isFinite(codePoint) ? String.fromCodePoint(codePoint) : match;
+      }
+      return named[entity.toLowerCase()] ?? match;
+    })
+    .replace(/\s+/g, " ")
+    .trim();
+}
+
+function firstHref(value) {
+  const match = String(value || "").match(/<a\s+[^>]*href=["']([^"']+)["']/i);
+  return match ? decodeHtml(match[1]) : "";
+}
+
+function parseInternshipReadme(markdown) {
+  const rows = [];
+  let previousCompany = "";
+  const tableRows = String(markdown || "").match(/<tr>[\s\S]*?<\/tr>/gi) || [];
+
+  for (const tableRow of tableRows) {
+    const cells = [...tableRow.matchAll(/<td>([\s\S]*?)<\/td>/gi)].map((match) => match[1]);
+    if (cells.length !== 5) {
+      continue;
+    }
+    let company = decodeHtml(cells[0]).replace(/^[🔥🛂🇺🇸🎓\s]+/u, "").trim();
+    if (company === "↳") {
+      company = previousCompany;
+    } else if (company) {
+      previousCompany = company;
+    }
+    const role = decodeHtml(cells[1]);
+    const location = decodeHtml(cells[2]);
+    const applicationUrl = firstHref(cells[3]);
+    const age = decodeHtml(cells[4]);
+    if (!company || !role || !applicationUrl || !/^https?:\/\//i.test(applicationUrl)) {
+      continue;
+    }
+    const sourceKey = createHash("sha256")
+      .update(`${company}\n${role}\n${location}\n${applicationUrl}`)
+      .digest("hex")
+      .slice(0, 32);
+    rows.push({ sourceKey, company, role, location, applicationUrl, age, sourceOrder: rows.length });
+  }
+  return rows;
+}
+
+function listWorkInternships() {
+  const output = runSql(
+    `SELECT source_key AS sourceKey,
+            company,
+            role,
+            location,
+            application_url AS applicationUrl,
+            age,
+            source_order AS sourceOrder,
+            decision,
+            application_id AS applicationId,
+            first_seen_at AS firstSeenAt,
+            last_seen_at AS lastSeenAt
+     FROM work_internships
+     WHERE archived_at = '' AND decision IN ('pending', 'will_apply')
+     ORDER BY source_order ASC, first_seen_at DESC;`,
+    { json: true }
+  ).trim();
+  return output ? JSON.parse(output) : [];
+}
+
+function internshipCounts() {
+  const output = runSql(
+    `SELECT
+       SUM(CASE WHEN archived_at = '' AND decision IN ('pending', 'will_apply') THEN 1 ELSE 0 END) AS queued,
+       SUM(CASE WHEN archived_at = '' AND decision = 'pending' THEN 1 ELSE 0 END) AS pending,
+       SUM(CASE WHEN decision = 'will_apply' THEN 1 ELSE 0 END) AS willApply,
+       SUM(CASE WHEN decision = 'applied' THEN 1 ELSE 0 END) AS applied,
+       SUM(CASE WHEN decision = 'didnt_apply' THEN 1 ELSE 0 END) AS archived
+     FROM work_internships;`,
+    { json: true }
+  ).trim();
+  const row = output ? JSON.parse(output)[0] : {};
+  return Object.fromEntries(Object.entries(row || {}).map(([key, value]) => [key, Number(value || 0)]));
+}
+
+const defaultWorkAgentProfile = {
+  email: "Arman.Rolano@UConn.edu",
+  phone: "",
+  address: "",
+  preferredName: "",
+  addressStreet1: "",
+  addressStreet2: "",
+  addressCity: "",
+  addressState: "",
+  addressZip: "",
+  addressCountry: "United States",
+  school: "",
+  major: "",
+  gpa: "",
+  linkedin: "",
+  github: "",
+  portfolio: "",
+  citizenship: "United States citizen",
+  workAuthorization: "Authorized to work in the United States without restriction",
+  sponsorship: "No",
+  graduationDate: "",
+  preferredLocations: ["Connecticut", "New York", "New Jersey"],
+  locationRule: "Prefer Connecticut, New York, or New Jersey first. Other locations are also acceptable.",
+  shortAnswerStyle: "Brief, direct, natural, and specific. Never invent a personal fact.",
+  finalSubmitRequiresApproval: true,
+  useChromePasswordManager: true,
+  certificationAuthorized: false,
+  declineVoluntaryDemographics: true
+};
+
+function parseStoredJson(value, fallback) {
+  try {
+    const parsed = JSON.parse(value || "");
+    return parsed && typeof parsed === "object" ? parsed : fallback;
+  } catch {
+    return fallback;
+  }
+}
+
+function readWorkAgentProfile() {
+  const saved = parseStoredJson(getPortalMeta("work_agent_profile"), {});
+  return {
+    ...defaultWorkAgentProfile,
+    ...saved,
+    preferredLocations: Array.isArray(saved.preferredLocations)
+      ? saved.preferredLocations.map((value) => String(value).trim()).filter(Boolean).slice(0, 20)
+      : defaultWorkAgentProfile.preferredLocations,
+    finalSubmitRequiresApproval: saved.finalSubmitRequiresApproval !== false
+  };
+}
+
+function updateWorkAgentProfile(body = {}) {
+  const current = readWorkAgentProfile();
+  const textFields = [
+    "email", "phone", "address", "preferredName", "addressStreet1", "addressStreet2", "addressCity", "addressState", "addressZip", "addressCountry",
+    "school", "major", "gpa", "linkedin", "github", "portfolio", "citizenship", "workAuthorization",
+    "sponsorship", "graduationDate", "locationRule", "shortAnswerStyle"
+  ];
+  const next = { ...current };
+  for (const field of textFields) {
+    if (Object.hasOwn(body, field)) {
+      next[field] = String(body[field] || "").trim().slice(0, field === "shortAnswerStyle" || field === "locationRule" ? 1200 : 300);
+    }
+  }
+  if (Array.isArray(body.preferredLocations)) {
+    next.preferredLocations = body.preferredLocations.map((value) => String(value).trim()).filter(Boolean).slice(0, 20);
+  }
+  next.useChromePasswordManager = body.useChromePasswordManager !== false;
+  if (Object.hasOwn(body, 'certificationAuthorized')) next.certificationAuthorized = body.certificationAuthorized === true;
+  if (Object.hasOwn(body, 'declineVoluntaryDemographics')) next.declineVoluntaryDemographics = body.declineVoluntaryDemographics !== false;
+  if (Object.hasOwn(body, 'finalSubmitRequiresApproval')) next.finalSubmitRequiresApproval = body.finalSubmitRequiresApproval !== false;
+  setPortalMeta("work_agent_profile", JSON.stringify(next));
+  return next;
+}
+
+function autopilotReadiness() {
+  const profile = readWorkAgentProfile();
+  const required = {
+    email: profile.email,
+    phone: profile.phone,
+    streetAddress: profile.addressStreet1,
+    city: profile.addressCity,
+    state: profile.addressState,
+    zipCode: profile.addressZip,
+    country: profile.addressCountry,
+    school: profile.school,
+    major: profile.major,
+    graduationDate: profile.graduationDate,
+    workAuthorization: profile.workAuthorization,
+    sponsorship: profile.sponsorship
+  };
+  const missing = Object.entries(required).filter(([, value]) => !String(value || '').trim()).map(([key]) => key);
+  const template = listResumeTemplates().find((item) => item.isDefault) || listResumeTemplates()[0];
+  if (!template?.latex) missing.push('canonicalResume');
+  const resumeEmail = template?.latex?.match(/mailto:([^}\s]+)/i)?.[1] || '';
+  if (resumeEmail && resumeEmail.toLowerCase() !== String(profile.email).toLowerCase()) missing.push('matchingResumeEmail');
+  if (profile.finalSubmitRequiresApproval) missing.push('automaticSubmissionAuthorization');
+  if (!profile.certificationAuthorized) missing.push('accuracyCertificationAuthorization');
+  if (!codexCliInfo().available) missing.push('codexCli');
+  if (!compilerPath()) missing.push('pdfCompiler');
+  return { ready: missing.length === 0, missing: [...new Set(missing)] };
+}
+
+function listAtsAccounts() {
+  const output = runSql(`SELECT id,host,email,keychain_service AS keychainService,created_at AS createdAt,last_used_at AS lastUsedAt
+    FROM work_ats_accounts ORDER BY last_used_at DESC,host ASC LIMIT 500;`, { json: true }).trim();
+  return output ? JSON.parse(output) : [];
+}
+
+function autopilotSnapshot() {
+  const output = runSql(`SELECT id, status, target_count AS targetCount, last_error AS lastError,
+      cooldown_until AS cooldownUntil, started_at AS startedAt, completed_at AS completedAt,
+      updated_at AS updatedAt FROM work_autopilot_batches ORDER BY id DESC LIMIT 1;`, { json: true }).trim();
+  const batch = output ? JSON.parse(output)[0] : null;
+  const readiness = autopilotReadiness();
+  if (!batch) return { status: 'off', targetCount: 1000, wakeLockActive: false, ...readiness, stats: { started: 0, submitted: 0, blocked: 0, active: 0, unknown: 0, remainingEligible: 0 } };
+  const statsOutput = runSql(`SELECT COUNT(*) AS started,
+      SUM(CASE WHEN status='submitted' THEN 1 ELSE 0 END) AS submitted,
+      SUM(CASE WHEN status IN ('blocked','failed','review','awaiting_submission') THEN 1 ELSE 0 END) AS blocked,
+      SUM(CASE WHEN status IN ('discovering','tailoring','ready','running','submitting') THEN 1 ELSE 0 END) AS active,
+      SUM(CASE WHEN status='submission_unknown' THEN 1 ELSE 0 END) AS unknown
+      FROM work_application_runs WHERE autopilot_batch_id=${Number(batch.id)};`, { json: true }).trim();
+  const raw = statsOutput ? JSON.parse(statsOutput)[0] : {};
+  const stats = Object.fromEntries(Object.entries(raw || {}).map(([key, value]) => [key, Number(value || 0)]));
+  stats.remainingEligible = Number(runSql(`SELECT COUNT(*) FROM work_internships i
+    WHERE i.archived_at='' AND i.decision IN ('pending','will_apply')
+      AND NOT EXISTS (SELECT 1 FROM work_application_runs r WHERE r.source_key=i.source_key);`).trim());
+  return { ...batch, wakeLockActive: autopilotWakeProcess?.exitCode === null, ...readiness, stats };
+}
+
+function pauseAutopilot(reason = 'Paused by user.') {
+  runSql(`UPDATE work_autopilot_batches SET status='paused', last_error=${sqlString(String(reason).slice(0, 1000))},
+    updated_at=CURRENT_TIMESTAMP WHERE status IN ('active','cooldown');`);
+  stopAutopilotWakeLock();
+  return autopilotSnapshot();
+}
+
+function deferAutopilotForRun(runId, reason) {
+  if (!/usage limit|rate limit|too many requests|temporar(?:y|ily) unavailable|service unavailable/i.test(String(reason))) return;
+  const row = JSON.parse(runSql(`SELECT autopilot_batch_id AS batchId FROM work_application_runs WHERE id=${Number(runId)};`, { json: true }) || '[]')[0];
+  if (!row?.batchId) return;
+  const mentioned = String(reason).match(/try again at ([^.\n]+)/i)?.[1];
+  const parsed = mentioned ? Date.parse(mentioned) : NaN;
+  const until = new Date(Number.isFinite(parsed) && parsed > Date.now() ? parsed + 60_000 : Date.now() + 30 * 60_000).toISOString();
+  runSql(`UPDATE work_autopilot_batches SET status='cooldown', cooldown_until=${sqlString(until)},
+    last_error=${sqlString(String(reason).slice(0, 1000))}, updated_at=CURRENT_TIMESTAMP WHERE id=${Number(row.batchId)} AND status IN ('active','cooldown');`);
+}
+
+function listResumeTemplates() {
+  const output = runSql(
+    `SELECT id, name, latex, is_default AS isDefault, created_at AS createdAt, updated_at AS updatedAt
+     FROM work_resume_templates
+     ORDER BY is_default DESC, updated_at DESC, id DESC;`,
+    { json: true }
+  ).trim();
+  return output ? JSON.parse(output).map((row) => ({ ...row, isDefault: Boolean(row.isDefault) })) : [];
+}
+
+function saveResumeTemplate(body = {}) {
+  const existingId = Number(runSql("SELECT id FROM work_resume_templates ORDER BY is_default DESC, id ASC LIMIT 1;").trim() || 0);
+  const id = existingId || Number(body.id || 0);
+  const name = String(body.name || "Canonical Resume").trim().slice(0, 120) || "Canonical Resume";
+  const latex = String(body.latex || "");
+  if (!latex.trim()) {
+    throw new Error("Paste the LaTeX source for your resume first.");
+  }
+  if (latex.length > 500_000) {
+    throw new Error("The LaTeX template is too large.");
+  }
+  if (id) {
+    runSql(
+      `UPDATE work_resume_templates
+       SET name = ${sqlString(name)}, latex = ${sqlString(latex)}, is_default = 1, updated_at = CURRENT_TIMESTAMP
+       WHERE id = ${id};`
+    );
+    return id;
+  }
+  runSql(
+    `INSERT INTO work_resume_templates (name, latex, is_default)
+     VALUES (${sqlString(name)}, ${sqlString(latex)}, 1);`
+  );
+  return Number(runSql("SELECT id FROM work_resume_templates ORDER BY id DESC LIMIT 1;").trim());
+}
+
+// Questions are matched across employers, so the key ignores wording noise that
+// application forms add around the same underlying fact.
+function answerMemoryKey(question) {
+  return String(question || "")
+    .toLowerCase()
+    .replace(/\(required\)|\*|required/g, " ")
+    .replace(/[^a-z0-9]+/g, " ")
+    .trim()
+    .slice(0, 300);
+}
+
+function listAnswerMemory() {
+  const output = runSql(
+    `SELECT id, question_key AS questionKey, question, answer, use_count AS useCount,
+            updated_at AS updatedAt
+     FROM work_agent_answer_memory
+     WHERE answer <> ''
+     ORDER BY use_count DESC, updated_at DESC
+     LIMIT 400;`,
+    { json: true }
+  ).trim();
+  return output ? JSON.parse(output) : [];
+}
+
+function saveAnswerMemory(question, answer) {
+  const key = answerMemoryKey(question);
+  const value = String(answer || "").trim().slice(0, 5000);
+  if (!key || !value) return false;
+  runSql(
+    `INSERT INTO work_agent_answer_memory (question_key, question, answer)
+     VALUES (${sqlString(key)}, ${sqlString(String(question).slice(0, 2000))}, ${sqlString(value)})
+     ON CONFLICT(question_key) DO UPDATE SET
+       question = excluded.question,
+       answer = excluded.answer,
+       updated_at = CURRENT_TIMESTAMP;`
+  );
+  return true;
+}
+
+function recordAnswerMemoryUse(questions) {
+  const keys = [...new Set((Array.isArray(questions) ? questions : []).map(answerMemoryKey).filter(Boolean))];
+  if (!keys.length) return;
+  runSql(
+    `UPDATE work_agent_answer_memory SET use_count = use_count + 1, updated_at = CURRENT_TIMESTAMP
+     WHERE question_key IN (${keys.map((key) => sqlString(key)).join(", ")});`
+  );
+}
+
+function openRunQuestions(runId = 0) {
+  const filter = Number(runId) > 0 ? `AND run_id = ${Number(runId)}` : "";
+  const output = runSql(
+    `SELECT MIN(id) AS id, run_id AS runId, question, MAX(source) AS source
+     FROM work_application_answers
+     WHERE needs_review = 1 AND resolved_at = '' AND question <> ''
+       ${filter}
+     GROUP BY run_id, question
+     ORDER BY run_id DESC, id ASC
+     LIMIT 200;`,
+    { json: true }
+  ).trim();
+  return output ? JSON.parse(output) : [];
+}
+
+function listApplicationRuns() {
+  const output = runSql(
+    `SELECT r.id, r.application_id AS applicationId, r.source_key AS sourceKey, r.status,
+            r.current_step AS currentStep, r.resume_version_id AS resumeVersionId,
+            r.browser_url AS browserUrl, r.review_reason AS reviewReason, r.event_log_json AS eventLogJson,
+            r.cli_status AS cliStatus, r.cli_output AS cliOutput, r.cli_model AS cliModel,
+            r.cli_started_at AS cliStartedAt, r.cli_completed_at AS cliCompletedAt,
+            r.submit_approved AS submitApproved, r.autopilot_batch_id AS autopilotBatchId,
+            r.autopilot_retry_count AS autopilotRetryCount,
+            r.created_at AS createdAt, r.updated_at AS updatedAt,
+            a.company, a.role,
+            v.label AS resumeLabel, v.pdf_path <> '' AS hasPdf, v.tailoring_status AS tailoringStatus,
+            v.tailoring_summary AS tailoringSummary
+     FROM work_application_runs r
+     JOIN work_applications a ON a.id = r.application_id
+     LEFT JOIN work_resume_versions v ON v.id = r.resume_version_id
+     ORDER BY r.updated_at DESC, r.id DESC
+     LIMIT 100;`,
+    { json: true }
+  ).trim();
+  const runs = output ? JSON.parse(output) : [];
+  const questions = openRunQuestions();
+  return runs.map(({ eventLogJson, ...run }) => ({
+    ...run,
+    submitApproved: Boolean(run.submitApproved),
+    autopilotBatchId: Number(run.autopilotBatchId || 0),
+    hasPreview: existsSync(workRunPreviewPath(run.id)),
+    events: parseStoredJson(eventLogJson, []).slice(-40),
+    openQuestions: questions.filter((item) => item.runId === run.id).map((item) => item.question)
+  }));
+}
+
+function codexCliPath() {
+  const candidates = [
+    process.env.LIFEPANE_CODEX_PATH,
+    "/Applications/ChatGPT.app/Contents/Resources/codex",
+    "/opt/homebrew/bin/codex",
+    "/usr/local/bin/codex"
+  ].filter(Boolean);
+  return candidates.find((candidate) => existsSync(candidate)) || "";
+}
+
+function codexCliInfo() {
+  const path = codexCliPath();
+  if (!path) return { available: false, model: codexModel, message: "Codex CLI was not found." };
+  try {
+    const version = execFileSync(path, ["--version"], { encoding: "utf8", timeout: 5000 }).trim();
+    return { available: true, model: codexModel, version, path };
+  } catch (error) {
+    return { available: false, model: codexModel, message: String(error.message || error).slice(0, 300) };
+  }
+}
+
+function appendCliOutput(runId, chunk) {
+  const output = runSql(
+    `SELECT cli_output AS cliOutput FROM work_application_runs WHERE id = ${Number(runId)} LIMIT 1;`,
+    { json: true }
+  ).trim();
+  const current = output ? JSON.parse(output)[0]?.cliOutput || "" : "";
+  const next = `${current}${String(chunk || "")}`.slice(-200_000);
+  runSql(`UPDATE work_application_runs SET cli_output = ${sqlString(next)}, updated_at = CURRENT_TIMESTAMP WHERE id = ${Number(runId)};`);
+}
+
+// A bare exit status tells the user nothing. Codex reports the real cause -- usage
+// limits, auth, model errors -- as JSONL events, so surface that in the run card.
+function codexFailureReason(runId, fallback) {
+  const output = runSql(
+    `SELECT cli_output AS cliOutput FROM work_application_runs WHERE id = ${Number(runId)} LIMIT 1;`,
+    { json: true }
+  ).trim();
+  const lines = String(output ? JSON.parse(output)[0]?.cliOutput || "" : "").split("\n");
+  for (const line of lines.reverse()) {
+    if (!line.startsWith("{")) continue;
+    let event;
+    try {
+      event = JSON.parse(line);
+    } catch {
+      continue;
+    }
+    const message = event?.message || event?.error?.message;
+    if (message) return String(message);
+  }
+  return fallback;
+}
+
+async function completeCodexTailoring(runId, resultPath) {
+  const result = JSON.parse(readFileSync(resultPath, "utf8"));
+  if (!result.latex || !result.latex.includes("\\document")) {
+    throw new Error("Codex did not return valid-looking LaTeX.");
+  }
+  const output = runSql(
+    `SELECT r.application_id AS applicationId, v.template_id AS templateId, v.label
+     FROM work_application_runs r
+     JOIN work_resume_versions v ON v.id = r.resume_version_id
+     WHERE r.id = ${Number(runId)} LIMIT 1;`,
+    { json: true }
+  ).trim();
+  const run = output ? JSON.parse(output)[0] : null;
+  if (!run) throw new Error("Application run no longer exists.");
+  const keywords = Array.isArray(result.keywords) ? result.keywords.map(String).slice(0, 24) : [];
+  const summary = String(result.summary || "Tailored with Codex CLI.").slice(0, 2000);
+  runSql(
+    `INSERT INTO work_resume_versions
+       (application_id, template_id, label, latex, tailoring_status, tailoring_summary, keywords_json)
+     VALUES (${run.applicationId}, ${Number(run.templateId || 0) || "NULL"}, ${sqlString(run.label)},
+       ${sqlString(result.latex)}, 'tailored', ${sqlString(summary)}, ${sqlString(JSON.stringify(keywords))});`
+  );
+  const versionId = Number(runSql("SELECT id FROM work_resume_versions ORDER BY id DESC LIMIT 1;").trim());
+  const texPath = writeResumeArtifact(run.applicationId, versionId, result.latex);
+  runSql(`UPDATE work_resume_versions SET tex_path = ${sqlString(texPath)} WHERE id = ${versionId};
+    UPDATE work_application_runs SET resume_version_id = ${versionId} WHERE id = ${Number(runId)};`);
+  const pdfPath = await compilePdf(texPath);
+  runSql(
+    `UPDATE work_resume_versions SET tex_path = ${sqlString(texPath)}, pdf_path = ${sqlString(pdfPath)} WHERE id = ${versionId};
+     UPDATE work_application_runs SET resume_version_id = ${versionId}, status = 'ready',
+       current_step = 'Resume tailored; browser agent continuing', cli_status = 'browser_running',
+       review_reason = ${sqlString(pdfPath
+         ? "Tailored PDF compiled. The browser agent may continue; final submission still requires confirmation."
+         : "Tailoring completed, but the resume PDF could not be compiled.")}, updated_at = CURRENT_TIMESTAMP
+     WHERE id = ${Number(runId)};
+     UPDATE work_applications SET resume_version_id = ${versionId}, automation_status = 'ready', updated_at = CURRENT_TIMESTAMP
+     WHERE id = ${run.applicationId};`
+  );
+  appendRunEventLog(runId, [{ type: "codex_tailoring_complete", detail: summary }]);
+  ensureBrowserAgent(runId);
+}
+
+// A run that reaches 'ready' should never sit idle. The discovery flow already has a
+// runner polling for it, so only start one when nothing is driving the run.
+function ensureBrowserAgent(runId) {
+  runId = Number(runId);
+  if (activeBrowserRuns.has(runId)) return { started: false, reason: "already_running" };
+  try {
+    return startBrowserAgent(runId);
+  } catch (error) {
+    appendCliOutput(runId, `\nBrowser agent could not start: ${String(error.message || error)}\n`);
+    return { started: false, reason: "error" };
+  }
+}
+
+function startCodexTailoring(runId) {
+  runId = Number(runId);
+  if (activeCodexRuns.has(runId)) return { started: false, reason: "already_running" };
+  const state = runSql(`SELECT status FROM work_application_runs WHERE id = ${runId};`).trim();
+  if (['submitted','submitting','submission_unknown'].includes(state)) throw new Error('This application cannot be retried automatically.');
+  const cli = codexCliInfo();
+  if (!cli.available) throw new Error(cli.message || "Codex CLI is unavailable.");
+  const output = runSql(
+    `SELECT r.job_description AS jobDescription, a.company, a.role, v.latex
+     FROM work_application_runs r
+     JOIN work_applications a ON a.id = r.application_id
+     JOIN work_resume_versions v ON v.id = r.resume_version_id
+     WHERE r.id = ${runId} LIMIT 1;`,
+    { json: true }
+  ).trim();
+  const run = output ? JSON.parse(output)[0] : null;
+  if (!run) throw new Error("Application run not found.");
+  if (!String(run.jobDescription || "").trim()) throw new Error("Paste a job description before starting Codex tailoring.");
+  const taskDir = join(codexRunsDir, `run-${runId}`);
+  mkdirSync(taskDir, { recursive: true });
+  writeFileSync(join(taskDir, "canonical-resume.tex"), run.latex, { encoding: "utf8", mode: 0o600 });
+  writeFileSync(join(taskDir, "job-description.txt"), run.jobDescription, { encoding: "utf8", mode: 0o600 });
+  const schemaPath = join(taskDir, "result-schema.json");
+  const resultPath = join(taskDir, "result.json");
+  writeFileSync(schemaPath, JSON.stringify({
+    type: "object",
+    additionalProperties: false,
+    properties: {
+      latex: { type: "string" },
+      summary: { type: "string" },
+      keywords: { type: "array", items: { type: "string" }, maxItems: 24 }
+    },
+    required: ["latex", "summary", "keywords"]
+  }), { encoding: "utf8", mode: 0o600 });
+  const prompt = `Tailor canonical-resume.tex for the ${run.role} internship at ${run.company}, using job-description.txt. Preserve valid LaTeX and every factual claim. Never invent skills, metrics, dates, employers, projects, education, or experience. Reorder and concisely reword only existing facts to emphasize genuine matches. Return the complete LaTeX plus a brief summary and keywords in the required JSON schema.`;
+  runSql(
+    `UPDATE work_application_runs SET status = 'tailoring', current_step = 'Codex CLI tailoring resume',
+       cli_status = 'running',
+       cli_model = ${sqlString(codexModel)}, cli_started_at = CURRENT_TIMESTAMP, cli_completed_at = '',
+       review_reason = 'Codex is tailoring the resume from confirmed facts.', updated_at = CURRENT_TIMESTAMP
+     WHERE id = ${runId};`
+  );
+  // Appending keeps the discovery log that the browser agent already streamed.
+  appendCliOutput(runId, `$ codex exec -m ${codexModel} --json [resume tailoring]\n`);
+  const child = spawn(cli.path, [
+    "exec", "-m", codexModel, "-c", 'model_reasoning_effort="low"', "--json", "--ephemeral",
+    "--skip-git-repo-check", "-s", "read-only", "-C", taskDir,
+    "--output-schema", schemaPath, "-o", resultPath, prompt
+  ], { cwd: taskDir, env: { ...process.env, NO_COLOR: "1" }, stdio: ["ignore", "pipe", "pipe"], timeout: 240000 });
+  activeCodexRuns.set(runId, child);
+  child.stdout.on("data", (chunk) => appendCliOutput(runId, chunk));
+  child.stderr.on("data", (chunk) => appendCliOutput(runId, chunk));
+  child.on("error", (error) => appendCliOutput(runId, `\nCodex CLI error: ${error.message}\n`));
+  child.on("close", async (code) => {
+    try {
+      if (code !== 0) throw new Error(`Codex CLI exited with status ${code}.`);
+      await completeCodexTailoring(runId, resultPath);
+    } catch (error) {
+      const reason = codexFailureReason(runId, String(error.message || error));
+      appendCliOutput(runId, `\nTailoring failed: ${reason}\n`);
+      runSql(
+        `UPDATE work_application_runs SET status = 'blocked', current_step = 'Codex tailoring needs attention',
+           cli_status = 'failed', cli_completed_at = CURRENT_TIMESTAMP,
+           review_reason = ${sqlString(reason.slice(0, 2000))}, updated_at = CURRENT_TIMESTAMP
+         WHERE id = ${runId};`
+      );
+      deferAutopilotForRun(runId, reason);
+    } finally { activeCodexRuns.delete(runId); }
+  });
+  return { started: true, model: codexModel };
+}
+
+function startBrowserAgent(runId) {
+  runId = Number(runId);
+  if (activeBrowserRuns.has(runId)) return { started: false, reason: "already_running" };
+  if (activeBrowserRuns.size) return { started: false, reason: 'queued' };
+  const scriptPath = join(root, "scripts", "application-runner.mjs");
+  if (!existsSync(scriptPath)) throw new Error("The browser agent script is missing.");
+  runSql(`UPDATE work_application_runs SET cli_status = 'running', updated_at = CURRENT_TIMESTAMP WHERE id = ${runId};`);
+  appendCliOutput(runId, "$ browser-agent --discover --apply\n");
+  const child = spawn(process.execPath, [scriptPath, "--run"], {
+    cwd: root,
+    env: {
+      ...process.env,
+      LIFEPANE_URL: `http://127.0.0.1:${port}`,
+      LIFEPANE_RUN_ID: String(runId),
+      LIFEPANE_WORKER_TOKEN: workerToken,
+      LIFEPANE_CHROME_PROFILE: join(dataDir, "application-browser-v2"),
+      NO_COLOR: "1"
+    },
+    stdio: ["ignore", "pipe", "pipe"]
+  });
+  activeBrowserRuns.set(runId, child);
+  child.stdout.on("data", (chunk) => appendCliOutput(runId, chunk));
+  child.stderr.on("data", (chunk) => appendCliOutput(runId, chunk));
+  child.on("close", (code) => {
+    activeBrowserRuns.delete(runId);
+    if (code && code !== 0) {
+      const record = JSON.parse(runSql(`SELECT cli_output FROM work_application_runs WHERE id=${runId};`, { json: true }) || '[]')[0];
+      const lines = String(record?.cli_output || '').split('\n').map(line => line.replace(/\x1b\[[0-9;]*m/g, '').trim()).filter(Boolean);
+      const reason = [...lines].reverse().find(line => /^(?:locator|elementHandle)\.click:|(?:timeout|error|captcha|verification|required|missing|blocked)/i.test(line))
+        || [...lines].reverse().find(line => !line.startsWith('$ ') && !/^[- ]*(?:waiting|retrying|done scrolling|attempting click)/i.test(line))
+        || `Browser worker exited with status ${code}.`;
+      appendCliOutput(runId, `\nBrowser agent exited with status ${code}.\n`);
+      runSql(`UPDATE work_application_runs SET status = CASE WHEN status = 'submitting' THEN 'submission_unknown' ELSE 'blocked' END,
+        cli_status = 'failed', current_step = 'Browser worker needs attention', review_reason = ${sqlString(reason.slice(0, 2000))}, updated_at = CURRENT_TIMESTAMP
+        WHERE id = ${runId} AND status IN ('discovering','ready','running','submitting');`);
+    }
+  });
+  return { started: true };
+}
+
+function nextReadyApplicationRun(requestedRunId = 0) {
+  const requestedFilter = Number(requestedRunId) > 0 ? `AND r.id = ${Number(requestedRunId)}` : "";
+  const output = runSql(
+    `SELECT r.id, r.application_id AS applicationId, r.source_key AS sourceKey, r.status,
+            r.job_description AS jobDescription, r.browser_url AS browserUrl,
+            r.resume_version_id AS resumeVersionId, r.submit_approved AS submitApproved,
+            r.autopilot_batch_id AS autopilotBatchId,
+            r.started_at AS startedAt, a.company, a.role,
+            a.portal_url AS portalUrl, v.tex_path AS resumeTexPath, v.pdf_path AS resumePdfPath,
+            v.tailoring_summary AS tailoringSummary
+     FROM work_application_runs r
+     JOIN work_applications a ON a.id = r.application_id
+     JOIN work_resume_versions v ON v.id = r.resume_version_id
+     WHERE r.status IN ('discovering', 'ready', 'running', 'tailoring')
+       ${requestedFilter}
+     ORDER BY CASE r.status WHEN 'discovering' THEN 0 WHEN 'ready' THEN 1 ELSE 2 END, r.updated_at ASC, r.id ASC
+     LIMIT 1;`,
+    { json: true }
+  ).trim();
+  const run = output ? JSON.parse(output)[0] : null;
+  if (!run) return null;
+  const lifeProfile = readProfile();
+  const canonical = listResumeTemplates()[0]?.latex || '';
+  const email = canonical.match(/mailto:([^}\s]+)/i)?.[1];
+  if (email && email.toLowerCase() !== readWorkAgentProfile().email.toLowerCase()) throw new Error('Confirm your applicant email: the profile and canonical resume disagree.');
+  return {
+    ...run,
+    submitApproved: Boolean(run.submitApproved),
+    autopilotBatchId: Number(run.autopilotBatchId || 0),
+    profile: { ...readWorkAgentProfile(), name: lifeProfile.name || "" },
+    answerMemory: [...listAnswerMemory().filter(item => reusableQuestion(item.question)),
+      ...JSON.parse(runSql(`SELECT question, answer FROM work_application_answers WHERE run_id = ${run.id} AND needs_review = 0 AND source = 'user';`, { json: true }) || '[]')]
+      .map(({ question, answer }) => ({ question, answer })),
+    transcriptPath: existsSync(workTranscriptPath) ? workTranscriptPath : '',
+    resumeTexUrl: `/api/work/resume-versions/${run.resumeVersionId}/tex`,
+    constraints: {
+      navigation: "Prefer DOM and accessibility inspection, keyboard navigation, and direct form control updates. Use screenshots only when semantic inspection is insufficient.",
+      unknownFacts: "Use the confirmed U.S. citizenship, work authorization, no-sponsorship, and location preferences from the profile. Pause and record any other unknown personal, demographic, legal, salary, availability, or relocation fact.",
+      accountPasswords: "Use Chrome password manager suggestions. Never copy or store the generated password in Lifepane.",
+      finalSubmission: run.submitApproved
+        ? "The user approved this specific submission. Complete the final Submit action once, then report the run as submitted."
+        : "Complete confirmed eligibility questions, but stop at the final external Submit, signature, or certification action for explicit user approval."
+    }
+  };
+}
+
+function appendRunEventLog(runId, events) {
+  const output = runSql(
+    `SELECT event_log_json AS eventLogJson FROM work_application_runs WHERE id = ${Number(runId)} LIMIT 1;`,
+    { json: true }
+  ).trim();
+  const row = output ? JSON.parse(output)[0] : null;
+  if (!row) return false;
+  const current = parseStoredJson(row.eventLogJson, []);
+  const incoming = Array.isArray(events) ? events : [];
+  const merged = [...(Array.isArray(current) ? current : []), ...incoming.map((event) => ({
+    at: String(event.at || new Date().toISOString()).slice(0, 40),
+    type: String(event.type || "note").slice(0, 80),
+    detail: String(event.detail || "").slice(0, 2000)
+  }))].slice(-500);
+  runSql(`UPDATE work_application_runs SET event_log_json = ${sqlString(JSON.stringify(merged))} WHERE id = ${Number(runId)};`);
+  return true;
+}
+
+// A submitted run is the one place automation writes into the human-facing tracker,
+// so the application, its status history, and the internship queue all move together.
+function markApplicationRunSubmitted(runId) {
+  const output = runSql(
+    `SELECT application_id AS applicationId, source_key AS sourceKey
+     FROM work_application_runs WHERE id = ${Number(runId)} LIMIT 1;`,
+    { json: true }
+  ).trim();
+  const run = output ? JSON.parse(output)[0] : null;
+  if (!run) return false;
+  const today = new Intl.DateTimeFormat("en-US", {
+    timeZone: "America/New_York",
+    month: "numeric",
+    day: "numeric",
+    year: "numeric"
+  }).format(new Date());
+  runSql(
+    `UPDATE work_applications
+     SET status = 'Applied',
+         applied_date = CASE WHEN applied_date = '' THEN ${sqlString(today)} ELSE applied_date END,
+         automation_status = 'submitted', updated_at = CURRENT_TIMESTAMP
+     WHERE id = ${Number(run.applicationId)};`
+  );
+  insertWorkStatusHistory(Number(run.applicationId), "Applied", "Submitted by the application agent");
+  if (run.sourceKey) {
+    runSql(
+      `UPDATE work_internships
+       SET decision = 'applied', application_id = ${Number(run.applicationId)}, archived_at = CURRENT_TIMESTAMP
+       WHERE source_key = ${sqlString(run.sourceKey)};`
+    );
+  }
+  return true;
+}
+
+function internshipBySourceKey(sourceKey) {
+  const output = runSql(
+    `SELECT source_key AS sourceKey, company, role, location, application_url AS applicationUrl,
+            application_id AS applicationId
+     FROM work_internships
+     WHERE source_key = ${sqlString(sourceKey)} LIMIT 1;`,
+    { json: true }
+  ).trim();
+  return output ? JSON.parse(output)[0] : null;
+}
+
+function ensureApplicationForInternship(internship) {
+  let applicationId = Number(internship.applicationId || 0);
+  if (applicationId) {
+    return applicationId;
+  }
+  runSql(
+    `INSERT INTO work_applications (company, role, status, portal_url, notes, automation_status)
+     VALUES (${sqlString(internship.company)}, ${sqlString(internship.role)}, 'Saved',
+       ${sqlString(internship.applicationUrl)},
+       ${sqlString(`Prepared from internship queue · ${internship.location}`)}, 'preparing');`
+  );
+  applicationId = Number(runSql("SELECT id FROM work_applications ORDER BY id DESC LIMIT 1;").trim());
+  insertWorkStatusHistory(applicationId, "Saved", "Prepared by application agent");
+  runSql(
+    `UPDATE work_internships
+     SET application_id = ${applicationId}, decision = 'will_apply'
+     WHERE source_key = ${sqlString(internship.sourceKey)};`
+  );
+  return applicationId;
+}
+
+function resumeArtifactName(applicationId, versionId, extension) {
+  return `application-${Number(applicationId)}-resume-v${Number(versionId)}.${extension}`;
+}
+
+function writeResumeArtifact(applicationId, versionId, latex) {
+  mkdirSync(workArtifactsDir, { recursive: true });
+  const filename = resumeArtifactName(applicationId, versionId, "tex");
+  const path = join(workArtifactsDir, filename);
+  writeFileSync(path, latex, { encoding: "utf8", mode: 0o600 });
+  return path;
+}
+
+function keywordHints(jobDescription) {
+  const stop = new Set(["about", "after", "also", "and", "are", "but", "for", "from", "have", "into", "our", "that", "the", "their", "this", "with", "will", "you", "your", "years", "work", "team", "intern", "internship"]);
+  const counts = new Map();
+  for (const word of String(jobDescription || "").toLowerCase().match(/[a-z][a-z0-9+#.-]{2,}/g) || []) {
+    if (!stop.has(word)) counts.set(word, (counts.get(word) || 0) + 1);
+  }
+  return [...counts.entries()].sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0])).slice(0, 16).map(([word]) => word);
+}
+
+async function prepareInternshipApplication(sourceKey, body = {}) {
+  const internship = internshipBySourceKey(sourceKey);
+  if (!internship) throw new Error("Internship not found.");
+  const duplicate = runSql(`SELECT id FROM work_application_runs WHERE source_key = ${sqlString(sourceKey)}
+    AND status NOT IN ('failed','cancelled') ORDER BY id DESC LIMIT 1;`).trim();
+  if (duplicate) throw new Error(`Application run ${duplicate} already exists. Resume that run to avoid a duplicate application.`);
+  const templates = listResumeTemplates();
+  const template = templates.find((item) => item.id === Number(body.templateId)) || templates.find((item) => item.isDefault);
+  if (!template) throw new Error("Add your LaTeX resume template in Agent setup first.");
+  const applicant = readWorkAgentProfile();
+  const resumeEmail = template.latex.match(/mailto:([^}\s]+)/i)?.[1];
+  if (!applicant.email || (resumeEmail && applicant.email.toLowerCase() !== resumeEmail.toLowerCase())) {
+    throw new Error('Confirm your email in Agent Setup: the profile and canonical resume must agree before starting an application.');
+  }
+  const applicationId = ensureApplicationForInternship(internship);
+  const jobDescription = String(body.jobDescription || "").trim().slice(0, 120_000);
+  const autoDiscover = body.autoDiscover === true;
+  const tailoringStatus = jobDescription ? "tailoring" : autoDiscover ? "discovering" : "needs_review";
+  const tailoringSummary = jobDescription
+    ? `Baseline snapshot created. Codex CLI ${codexModel} is starting a fact-preserving tailored version.`
+    : autoDiscover
+      ? "Browser agent is opening the listing and extracting the job description."
+      : "Baseline resume snapshot created. Add a job description to tailor it with Codex CLI.";
+  const keywords = keywordHints(jobDescription);
+  const latex = template.latex;
+  const label = `${internship.company} — ${internship.role}`.slice(0, 220);
+  runSql(
+    `INSERT INTO work_resume_versions
+       (application_id, template_id, label, latex, tailoring_status, tailoring_summary, keywords_json)
+     VALUES (${applicationId}, ${template.id}, ${sqlString(label)}, ${sqlString(latex)},
+       ${sqlString(tailoringStatus)}, ${sqlString(tailoringSummary)}, ${sqlString(JSON.stringify(keywords))});`
+  );
+  const versionId = Number(runSql("SELECT id FROM work_resume_versions ORDER BY id DESC LIMIT 1;").trim());
+  const texPath = writeResumeArtifact(applicationId, versionId, latex);
+  runSql(`UPDATE work_resume_versions SET tex_path = ${sqlString(texPath)} WHERE id = ${versionId};`);
+  const reviewReason = jobDescription
+    ? "Codex CLI is tailoring the resume."
+    : autoDiscover
+      ? "Opening the employer site and extracting the job description."
+      : "Resume needs a job description before tailoring can start.";
+  const initialStatus = jobDescription ? "tailoring" : autoDiscover ? "discovering" : "review";
+  const initialStep = jobDescription ? "Starting Codex CLI" : autoDiscover ? "Opening employer website" : "Resume prepared";
+  runSql(
+    `INSERT INTO work_application_runs
+       (application_id, source_key, status, current_step, job_description, resume_version_id, browser_url, review_reason, event_log_json, autopilot_batch_id)
+     VALUES (${applicationId}, ${sqlString(sourceKey)}, ${sqlString(initialStatus)},
+       ${sqlString(initialStep)}, ${sqlString(jobDescription)},
+       ${versionId}, ${sqlString(internship.applicationUrl)}, ${sqlString(reviewReason)},
+       ${sqlString(JSON.stringify([{ at: new Date().toISOString(), type: "resume_created", detail: tailoringSummary }]))},
+       ${Number(body.autopilotBatchId || 0) || 'NULL'});`
+  );
+  const runId = Number(runSql("SELECT id FROM work_application_runs ORDER BY id DESC LIMIT 1;").trim());
+  if (!readWorkAgentProfile().finalSubmitRequiresApproval) {
+    runSql(`UPDATE work_application_runs SET submit_approved = 1 WHERE id = ${runId};`);
+    appendRunEventLog(runId, [{ type: 'automatic_submission_authorized', detail: 'Automatic submission enabled when this application was started.' }]);
+  }
+  runSql(
+    `UPDATE work_applications
+     SET resume_version_id = ${versionId}, automation_status = ${sqlString(initialStatus)}, updated_at = CURRENT_TIMESTAMP
+     WHERE id = ${applicationId};`
+  );
+  if (jobDescription) startCodexTailoring(runId);
+  else if (autoDiscover && process.env.LIFEPANE_AGENT_PAUSED !== '1') startBrowserAgent(runId);
+  return { runId, applicationId, versionId, tailoringStatus, cli: codexCliInfo() };
+}
+
+let autopilotTickBusy = false;
+async function startAutopilot(body = {}) {
+  const current = autopilotSnapshot();
+  if (['active', 'cooldown'].includes(current.status)) throw new Error('Internship autopilot is already running.');
+  const readiness = autopilotReadiness();
+  if (!readiness.ready) throw new Error(`Complete autopilot setup first: ${readiness.missing.join(', ')}.`);
+  const targetCount = Math.max(1, Math.min(1000, Number(body.targetCount) || 1000));
+  if (process.env.LIFEPANE_AUTOPILOT_SKIP_REFRESH !== '1') {
+    try { await refreshWorkInternships({ force: true }); } catch { /* The saved queue remains usable offline. */ }
+  }
+  if (current.status === 'paused' && current.id) {
+    const resumedTarget = Math.max(targetCount, Number(current.stats?.submitted || 0));
+    runSql(`UPDATE work_autopilot_batches SET status='active',target_count=${resumedTarget},last_error='',cooldown_until='',
+      completed_at='',updated_at=CURRENT_TIMESTAMP WHERE id=${Number(current.id)};`);
+    startAutopilotWakeLock();
+    return autopilotSnapshot();
+  }
+  const eligible = Number(runSql(`SELECT COUNT(*) FROM work_internships i WHERE i.archived_at='' AND i.decision IN ('pending','will_apply')
+    AND NOT EXISTS (SELECT 1 FROM work_application_runs r WHERE r.source_key=i.source_key);`).trim());
+  if (!eligible) throw new Error('No untouched internships are available. Refresh the internship finder first.');
+  runSql(`UPDATE work_autopilot_batches SET status='paused', last_error='Superseded by a newer batch', updated_at=CURRENT_TIMESTAMP WHERE status IN ('active','cooldown');
+    INSERT INTO work_autopilot_batches(status,target_count,last_error,cooldown_until) VALUES ('active',${targetCount},'','');`);
+  startAutopilotWakeLock();
+  return autopilotSnapshot();
+}
+
+async function runAutopilotTick(force = false) {
+  if (autopilotTickBusy || (!force && process.env.LIFEPANE_AGENT_PAUSED === '1')) return;
+  const batchOutput = runSql(`SELECT id,status,target_count AS targetCount,cooldown_until AS cooldownUntil
+    FROM work_autopilot_batches WHERE status IN ('active','cooldown') ORDER BY id DESC LIMIT 1;`, { json: true }).trim();
+  const batch = batchOutput ? JSON.parse(batchOutput)[0] : null;
+  if (!batch) {
+    stopAutopilotWakeLock();
+    return;
+  }
+  startAutopilotWakeLock();
+  autopilotTickBusy = true;
+  try {
+    if (batch.status === 'cooldown') {
+      if (Date.parse(batch.cooldownUntil || '') > Date.now()) return;
+      runSql(`UPDATE work_autopilot_batches SET status='active',cooldown_until='',updated_at=CURRENT_TIMESTAMP WHERE id=${Number(batch.id)};`);
+    }
+    if (activeBrowserRuns.size || activeCodexRuns.size) return;
+    const inFlight = Number(runSql(`SELECT COUNT(*) FROM work_application_runs WHERE status IN ('discovering','tailoring','ready','running','submitting');`).trim());
+    if (inFlight) return;
+    const transient = JSON.parse(runSql(`SELECT r.id,v.tailoring_status AS tailoringStatus FROM work_application_runs r
+      LEFT JOIN work_resume_versions v ON v.id=r.resume_version_id
+      WHERE r.autopilot_batch_id=${Number(batch.id)} AND r.status='blocked' AND r.cli_status='failed'
+        AND r.autopilot_retry_count < 2
+        AND (lower(r.review_reason) LIKE '%usage limit%' OR lower(r.review_reason) LIKE '%rate limit%'
+          OR lower(r.review_reason) LIKE '%timeout%' OR lower(r.review_reason) LIKE '%timed out%'
+          OR lower(r.review_reason) LIKE '%temporar%' OR lower(r.review_reason) LIKE '%econn%')
+      ORDER BY r.id LIMIT 1;`, { json: true }) || '[]')[0];
+    if (transient) {
+      const nextStatus = transient.tailoringStatus === 'tailored' ? 'ready' : 'tailoring';
+      runSql(`UPDATE work_application_runs SET status=${sqlString(nextStatus)},autopilot_retry_count=autopilot_retry_count+1,
+        current_step='Autopilot retrying transient failure',updated_at=CURRENT_TIMESTAMP WHERE id=${Number(transient.id)};`);
+      if (nextStatus === 'ready') ensureBrowserAgent(transient.id); else startCodexTailoring(transient.id);
+      return;
+    }
+    const submitted = Number(runSql(`SELECT COUNT(*) FROM work_application_runs WHERE autopilot_batch_id=${Number(batch.id)} AND status='submitted';`).trim());
+    if (submitted >= Number(batch.targetCount)) {
+      runSql(`UPDATE work_autopilot_batches SET status='completed',completed_at=CURRENT_TIMESTAMP,updated_at=CURRENT_TIMESTAMP WHERE id=${Number(batch.id)};`);
+      stopAutopilotWakeLock();
+      return;
+    }
+    const preferredLocations = readWorkAgentProfile().preferredLocations || [];
+    const preferredLocationOrder = preferredLocations.length
+      ? `CASE WHEN ${preferredLocations.map(location => `lower(i.location) LIKE ${sqlString(`%${String(location).toLowerCase()}%`)}`).join(' OR ')} THEN 0 ELSE 1 END,`
+      : '';
+    const sourceKey = runSql(`SELECT i.source_key FROM work_internships i
+      WHERE i.archived_at='' AND i.decision IN ('pending','will_apply')
+        AND NOT EXISTS (SELECT 1 FROM work_application_runs r WHERE r.source_key=i.source_key)
+      ORDER BY CASE i.decision WHEN 'will_apply' THEN 0 ELSE 1 END, ${preferredLocationOrder}
+        i.source_order ASC,i.first_seen_at DESC LIMIT 1;`).trim();
+    if (!sourceKey) {
+      runSql(`UPDATE work_autopilot_batches SET status='completed',completed_at=CURRENT_TIMESTAMP,
+        last_error=${sqlString(`Queue exhausted after ${submitted} confirmed submission${submitted === 1 ? '' : 's'}; the goal was ${Number(batch.targetCount)}.`)},updated_at=CURRENT_TIMESTAMP WHERE id=${Number(batch.id)};`);
+      stopAutopilotWakeLock();
+      return;
+    }
+    await prepareInternshipApplication(sourceKey, { autoDiscover: true, autopilotBatchId: batch.id });
+  } catch (error) {
+    runSql(`UPDATE work_autopilot_batches SET last_error=${sqlString(String(error.message || error).slice(0, 1000))},updated_at=CURRENT_TIMESTAMP WHERE id=${Number(batch.id)};`);
+  } finally {
+    autopilotTickBusy = false;
+  }
+}
+
+async function refreshWorkInternships({ force = false } = {}) {
+  const now = Date.now();
+  if (!force && now - internshipLastRefreshAttempt < internshipRefreshCooldownMs) {
+    return { cached: true };
+  }
+  if (internshipRefreshPromise) {
+    return internshipRefreshPromise;
+  }
+  internshipLastRefreshAttempt = now;
+  internshipRefreshPromise = (async () => {
+    const etag = getPortalMeta("work_internships_etag");
+    const headers = {
+      accept: "text/plain",
+      "user-agent": "Lifepane/0.1 internship-checker"
+    };
+    if (etag && !force) {
+      headers["if-none-match"] = etag;
+    }
+    const upstream = await fetch(internshipSourceUrl, {
+      headers,
+      signal: AbortSignal.timeout(10_000)
+    });
+    if (upstream.status === 304) {
+      const previousCheck = getPortalMeta("work_internships_checked_at");
+      if (previousCheck) {
+        runSql(
+          `UPDATE work_internships
+           SET archived_at = CURRENT_TIMESTAMP
+           WHERE archived_at = ''
+             AND decision IN ('pending', 'will_apply')
+             AND datetime(last_seen_at) < datetime(${sqlString(previousCheck)});`
+        );
+      }
+      setPortalMeta("work_internships_checked_at", new Date().toISOString());
+      return { unchanged: true };
+    }
+    if (!upstream.ok) {
+      throw new Error(`Internship source returned ${upstream.status}.`);
+    }
+    const markdown = await upstream.text();
+    const rows = parseInternshipReadme(markdown);
+    if (!rows.length) {
+      throw new Error("Internship source did not contain readable listings.");
+    }
+    const statements = rows.map((row) => `
+      INSERT INTO work_internships
+        (source_key, company, role, location, application_url, age, source_order)
+      VALUES (
+        ${sqlString(row.sourceKey)}, ${sqlString(row.company)}, ${sqlString(row.role)},
+        ${sqlString(row.location)}, ${sqlString(row.applicationUrl)}, ${sqlString(row.age)},
+        ${Number(row.sourceOrder)}
+      )
+      ON CONFLICT(source_key) DO UPDATE SET
+        company = excluded.company,
+        role = excluded.role,
+        location = excluded.location,
+        application_url = excluded.application_url,
+        age = excluded.age,
+        source_order = excluded.source_order,
+        archived_at = CASE
+          WHEN work_internships.decision IN ('pending', 'will_apply') THEN ''
+          ELSE work_internships.archived_at
+        END,
+        last_seen_at = CURRENT_TIMESTAMP;`).join("\n");
+    runSql(
+      `BEGIN IMMEDIATE;
+       UPDATE work_internships
+       SET archived_at = CURRENT_TIMESTAMP
+       WHERE archived_at = '' AND decision IN ('pending', 'will_apply');
+       ${statements}
+       COMMIT;`
+    );
+    if (upstream.headers.get("etag")) {
+      setPortalMeta("work_internships_etag", upstream.headers.get("etag"));
+    }
+    setPortalMeta("work_internships_checked_at", new Date().toISOString());
+    return { imported: rows.length };
+  })().finally(() => {
+    internshipRefreshPromise = null;
+  });
+  return internshipRefreshPromise;
 }
 
 function normalizeDate(value, defaultYear = "2026") {
@@ -416,6 +1555,20 @@ function readBody(request) {
       }
     });
     request.on("error", reject);
+  });
+}
+
+function readBinary(request, limit = 20 * 1024 * 1024) {
+  return new Promise((resolve, reject) => {
+    const chunks = [];
+    let length = 0;
+    request.on('data', (chunk) => {
+      length += chunk.length;
+      if (length > limit) { reject(new Error('The uploaded file is too large.')); request.destroy(); return; }
+      chunks.push(chunk);
+    });
+    request.on('end', () => resolve(Buffer.concat(chunks)));
+    request.on('error', reject);
   });
 }
 
@@ -619,7 +1772,7 @@ function readProfile() {
         url: safeProfileUrl(saved.socials?.[network]?.url)
       }])),
       preferences: {
-        defaultPage: ["finance", "budget", "debt", "assets", "work", "class"].includes(saved.preferences?.defaultPage)
+        defaultPage: ["finance", "budget", "debt", "assets", "work", "class", "classes"].includes(saved.preferences?.defaultPage)
           ? saved.preferences.defaultPage
           : "finance",
         reducedMotion: Boolean(saved.preferences?.reducedMotion)
@@ -643,7 +1796,7 @@ function updateProfile(body) {
       url: safeProfileUrl(body.socials?.[network]?.url ?? current.socials[network].url)
     }])),
     preferences: {
-      defaultPage: ["finance", "budget", "debt", "assets", "work", "class"].includes(body.preferences?.defaultPage)
+      defaultPage: ["finance", "budget", "debt", "assets", "work", "class", "classes"].includes(body.preferences?.defaultPage)
         ? body.preferences.defaultPage
         : current.preferences.defaultPage,
       reducedMotion: Object.hasOwn(body.preferences || {}, "reducedMotion")
@@ -779,37 +1932,44 @@ function workStatus(value) {
 
 function listWorkApplications() {
   const applicationsOutput = runSql(
-    `SELECT id,
-            company,
-            role,
-            status,
-            applied_date AS appliedDate,
-            deadline_date AS deadlineDate,
-            portal_url AS portalUrl,
-            notes,
-            created_at AS createdAt,
-            updated_at AS updatedAt
-     FROM work_applications
+    `SELECT a.id,
+            a.company,
+            a.role,
+            a.status,
+            a.applied_date AS appliedDate,
+            a.deadline_date AS deadlineDate,
+            a.portal_url AS portalUrl,
+            a.notes,
+            a.resume_version_id AS resumeVersionId,
+            a.automation_status AS automationStatus,
+            a.created_at AS createdAt,
+            a.updated_at AS updatedAt,
+            v.label AS resumeLabel,
+            v.tailoring_status AS resumeStatus,
+            v.tailoring_summary AS resumeSummary
+     FROM work_applications a
+     LEFT JOIN work_resume_versions v ON v.id = a.resume_version_id
      ORDER BY
+       CASE WHEN a.applied_date = '' THEN 0 ELSE 1 END,
        CASE
-         WHEN applied_date LIKE '%/%/%' THEN date(
-           substr(applied_date, length(applied_date) - 3, 4) || '-' ||
-           printf('%02d', CAST(substr(applied_date, 1, instr(applied_date, '/') - 1) AS INTEGER)) || '-' ||
+         WHEN a.applied_date LIKE '%/%/%' THEN date(
+           substr(a.applied_date, length(a.applied_date) - 3, 4) || '-' ||
+           printf('%02d', CAST(substr(a.applied_date, 1, instr(a.applied_date, '/') - 1) AS INTEGER)) || '-' ||
            printf(
              '%02d',
              CAST(
                substr(
-                 substr(applied_date, instr(applied_date, '/') + 1),
+                 substr(a.applied_date, instr(a.applied_date, '/') + 1),
                  1,
-                 instr(substr(applied_date, instr(applied_date, '/') + 1), '/') - 1
+                 instr(substr(a.applied_date, instr(a.applied_date, '/') + 1), '/') - 1
                ) AS INTEGER
              )
            )
          )
          ELSE NULL
        END DESC,
-       updated_at DESC,
-       id DESC;`,
+       a.updated_at DESC,
+       a.id DESC;`,
     { json: true }
   ).trim();
   const historyOutput = runSql(
@@ -1838,6 +2998,596 @@ async function handleApi(request, response) {
     return true;
   }
 
+  if (pathname === "/api/work/agent" && request.method === "GET") {
+    sendJson(response, 200, {
+      profile: readWorkAgentProfile(),
+      templates: listResumeTemplates(),
+      runs: listApplicationRuns(),
+      answerMemory: listAnswerMemory(),
+      autopilot: autopilotSnapshot(),
+      transcript: { available: existsSync(workTranscriptPath), filename: existsSync(workTranscriptPath) ? 'confirmed-transcript.pdf' : '' },
+      accounts: listAtsAccounts(),
+      codexCli: codexCliInfo(),
+      pdfCompiler: { available: Boolean(compilerPath()) },
+      submissionPolicy: readWorkAgentProfile().finalSubmitRequiresApproval
+        ? 'New applications pause before submission.' : 'New applications you start can submit automatically after required fields are complete. Unknown facts still require input.'
+    });
+    return true;
+  }
+
+  const runPreviewMatch = pathname.match(/^\/api\/work\/runs\/(\d+)\/preview$/);
+  if (runPreviewMatch && request.method === "GET") {
+    const runId = Number(runPreviewMatch[1]);
+    const previewPath = workRunPreviewPath(runId);
+    if (!runSql(`SELECT id FROM work_application_runs WHERE id = ${runId} LIMIT 1;`).trim() || !existsSync(previewPath)) {
+      response.writeHead(404, { "content-type": "text/plain; charset=utf-8" });
+      response.end("Browser preview not available");
+      return true;
+    }
+    response.writeHead(200, {
+      "content-type": "image/jpeg",
+      "cache-control": "no-store",
+      "x-content-type-options": "nosniff"
+    });
+    createReadStream(previewPath).pipe(response);
+    return true;
+  }
+
+  if (runPreviewMatch && request.method === "POST") {
+    const runId = Number(runPreviewMatch[1]);
+    if (!runSql(`SELECT id FROM work_application_runs WHERE id = ${runId} LIMIT 1;`).trim()) {
+      sendJson(response, 404, { error: "Application run not found." });
+      return true;
+    }
+    const image = await readBinary(request, 4 * 1024 * 1024);
+    if (image.length < 100 || image[0] !== 0xff || image[1] !== 0xd8 || image[2] !== 0xff) {
+      sendJson(response, 400, { error: "A JPEG browser preview is required." });
+      return true;
+    }
+    mkdirSync(workArtifactsDir, { recursive: true });
+    writeFileSync(workRunPreviewPath(runId), image, { mode: 0o600 });
+    sendJson(response, 200, { saved: true });
+    return true;
+  }
+
+  if (pathname === "/api/work/agent/autopilot/start" && request.method === "POST") {
+    await startAutopilot(await readBody(request));
+    await runAutopilotTick(true);
+    sendJson(response, 202, { autopilot: autopilotSnapshot() });
+    return true;
+  }
+
+  if (pathname === "/api/work/agent/autopilot/pause" && request.method === "POST") {
+    sendJson(response, 200, { autopilot: pauseAutopilot() });
+    return true;
+  }
+
+  if (pathname === "/api/work/agent/next" && request.method === "GET") {
+    sendJson(response, 200, { run: nextReadyApplicationRun(requestUrl.searchParams.get("runId")) });
+    return true;
+  }
+
+  const startCliMatch = pathname.match(/^\/api\/work\/runs\/(\d+)\/start-cli$/);
+  if (startCliMatch && request.method === "POST") {
+    const result = startCodexTailoring(Number(startCliMatch[1]));
+    sendJson(response, 202, { ...result, runs: listApplicationRuns() });
+    return true;
+  }
+
+  const discoveryMatch = pathname.match(/^\/api\/work\/runs\/(\d+)\/discovery$/);
+  if (discoveryMatch && request.method === "POST") {
+    const runId = Number(discoveryMatch[1]);
+    const body = await readBody(request);
+    const jobDescription = String(body.jobDescription || "").trim().slice(0, 120_000);
+    if (jobDescription.length < 200) {
+      sendJson(response, 400, { error: "The employer page did not expose enough job-description text." });
+      return true;
+    }
+    runSql(
+      `UPDATE work_application_runs SET job_description = ${sqlString(jobDescription)},
+         browser_url = ${sqlString(String(body.browserUrl || '').slice(0, 2000))}, started_at = CURRENT_TIMESTAMP,
+         status = 'tailoring', current_step = 'Job description captured; starting Codex CLI',
+         review_reason = 'Codex is tailoring the resume from the employer page.', updated_at = CURRENT_TIMESTAMP
+       WHERE id = ${runId};`
+    );
+    const result = startCodexTailoring(runId);
+    sendJson(response, 202, { ...result, runs: listApplicationRuns() });
+    return true;
+  }
+
+  if (pathname === "/api/work/agent/profile" && request.method === "PATCH") {
+    sendJson(response, 200, { profile: updateWorkAgentProfile(await readBody(request)) });
+    return true;
+  }
+
+  if (pathname === "/api/work/agent/transcript" && request.method === "POST") {
+    if (!String(request.headers['content-type'] || '').toLowerCase().startsWith('application/pdf')) {
+      sendJson(response, 415, { error: 'Upload the transcript as a PDF.' }); return true;
+    }
+    const pdf = await readBinary(request);
+    if (!pdf.subarray(0, 5).equals(Buffer.from('%PDF-')) || pdf.length < 1000) {
+      sendJson(response, 400, { error: 'The transcript is not a valid PDF.' }); return true;
+    }
+    mkdirSync(workArtifactsDir, { recursive: true });
+    writeFileSync(workTranscriptPath, pdf, { mode: 0o600 });
+    sendJson(response, 200, { transcript: { available: true, filename: 'confirmed-transcript.pdf' } });
+    return true;
+  }
+
+  if (pathname === "/api/work/agent/transcript" && request.method === "GET") {
+    if (!existsSync(workTranscriptPath)) { sendJson(response, 404, { error: 'No transcript is saved.' }); return true; }
+    response.writeHead(200, { 'content-type': 'application/pdf', 'content-disposition': 'inline; filename="confirmed-transcript.pdf"', 'cache-control': 'no-store' });
+    createReadStream(workTranscriptPath).pipe(response); return true;
+  }
+
+  if (pathname === "/api/work/resume-templates" && request.method === "POST") {
+    const templateId = saveResumeTemplate(await readBody(request));
+    sendJson(response, 200, { templateId, templates: listResumeTemplates() });
+    return true;
+  }
+
+  const resumePdfMatch = pathname.match(/^\/api\/work\/resume-versions\/(\d+)\/pdf$/);
+  if (resumePdfMatch && request.method === 'GET') {
+    const version = JSON.parse(runSql(`SELECT pdf_path, application_id FROM work_resume_versions WHERE id = ${Number(resumePdfMatch[1])};`, { json: true }) || '[]')[0];
+    if (!version?.pdf_path || !existsSync(version.pdf_path)) { sendJson(response, 404, { error: 'PDF has not been compiled.' }); return true; }
+    response.writeHead(200, { 'content-type': 'application/pdf', 'cache-control': 'no-store',
+      'content-disposition': `inline; filename="${resumeArtifactName(version.application_id, resumePdfMatch[1], 'pdf')}"` });
+    createReadStream(version.pdf_path).pipe(response); return true;
+  }
+  const draftMatch = pathname.match(/^\/api\/work\/runs\/(\d+)\/draft-answers$/);
+  if (draftMatch && request.method === 'POST') {
+    const runId = Number(draftMatch[1]);
+    const body = await readBody(request);
+    const questions = [...new Set((body.questions || []).map(String))].filter(canDraft).slice(0, 8);
+    const info = JSON.parse(runSql(`SELECT r.job_description, a.company, a.role, t.latex FROM work_application_runs r
+      JOIN work_applications a ON a.id = r.application_id JOIN work_resume_versions v ON v.id = r.resume_version_id
+      JOIN work_resume_templates t ON t.id = v.template_id WHERE r.id = ${runId};`, { json: true }) || '[]')[0];
+    if (!info || !questions.length) { sendJson(response, 200, { answers: [] }); return true; }
+    const cached = JSON.parse(runSql(`SELECT question, answer FROM work_application_answers WHERE run_id = ${runId} AND source = 'resume_draft';`, { json: true }) || '[]');
+    const missing = questions.filter(q => !cached.some(a => a.question === q));
+    let generated = [];
+    if (missing.length) {
+      generated = await draftAnswers({ cli: codexCliPath(), directory: join(codexRunsDir, `run-${runId}`, 'answers'),
+        questions: missing, resume: info.latex, jobDescription: info.job_description, company: info.company, role: info.role,
+        style: readWorkAgentProfile().shortAnswerStyle, onOutput: chunk => appendCliOutput(runId, chunk) });
+      for (const item of generated) {
+        runSql(`INSERT INTO work_application_answers (run_id,question,answer,source,confidence,needs_review)
+          VALUES (${runId},${sqlString(item.question)},${sqlString(item.answer)},'resume_draft','resume_supported',0);`);
+      }
+    }
+    sendJson(response, 200, { answers: [...cached, ...generated] }); return true;
+  }
+  const navigationPlanMatch = pathname.match(/^\/api\/work\/runs\/(\d+)\/navigation-plan$/);
+  if (navigationPlanMatch && request.method === 'POST') {
+    const runId = Number(navigationPlanMatch[1]);
+    if (!runSql(`SELECT id FROM work_application_runs WHERE id=${runId} LIMIT 1;`).trim()) {
+      sendJson(response, 404, { error: 'Application run not found.' }); return true;
+    }
+    const body = await readBody(request);
+    const candidates = (body.candidates || []).map(item => ({ id: String(item.id || ''), text: String(item.text || ''), kind: item.kind }))
+      .filter(item => item.id && item.text && !finalAction(item.text) && !certification(item.text)).slice(0, 60);
+    if (!candidates.length || !codexCliPath()) { sendJson(response, 200, { action: null }); return true; }
+    const action = await chooseNavigationAction({ cli: codexCliPath(), directory: join(codexRunsDir, `run-${runId}`, 'navigation'),
+      pageUrl: body.pageUrl, pageText: body.pageText, candidates, onOutput: chunk => appendCliOutput(runId, chunk) });
+    if (action) appendRunEventLog(runId, [{ type: 'ai_navigation_selected', detail: `${action.text}: ${action.reason}` }]);
+    sendJson(response, 200, { action }); return true;
+  }
+  const resumeRunMatch = pathname.match(/^\/api\/work\/runs\/(\d+)\/resume-browser$/);
+  if (resumeRunMatch && request.method === 'POST') {
+    const runId = Number(resumeRunMatch[1]);
+    const run = JSON.parse(runSql(`SELECT r.status,r.job_description AS jobDescription,v.id AS versionId,v.tex_path,v.pdf_path,v.tailoring_status FROM work_application_runs r
+      JOIN work_resume_versions v ON v.id = r.resume_version_id WHERE r.id = ${runId};`, { json: true }) || '[]')[0];
+    if (!run || ['submitted','submitting','submission_unknown'].includes(run.status)) { sendJson(response, 409, { error: 'This run cannot be automatically retried.' }); return true; }
+    if (openRunQuestions(runId).length) { sendJson(response, 409, { error: 'Answer the open questions first.' }); return true; }
+    if (run.tailoring_status !== 'tailored') {
+      const hasDescription = String(run.jobDescription || '').trim().length >= 200;
+      runSql(`UPDATE work_application_runs SET status=${sqlString(hasDescription ? 'tailoring' : 'discovering')},cli_status='queued',cli_completed_at='',
+        current_step=${sqlString(hasDescription ? 'Retrying resume tailoring' : 'Retrying employer-page discovery')},
+        review_reason=${sqlString(hasDescription ? 'Codex is retrying from the captured employer description.' : 'Reopening the employer page and waiting for its content to load.')},updated_at=CURRENT_TIMESTAMP WHERE id=${runId};`);
+      const started = hasDescription ? startCodexTailoring(runId) : ensureBrowserAgent(runId);
+      sendJson(response, 202, { started: started.started !== false, runs: listApplicationRuns() }); return true;
+    }
+    const pdf = run.pdf_path && existsSync(run.pdf_path) ? run.pdf_path : await compilePdf(run.tex_path);
+    runSql(`UPDATE work_resume_versions SET pdf_path = ${sqlString(pdf)} WHERE id = ${run.versionId};
+      UPDATE work_application_runs SET status = 'ready', cli_status = 'queued', current_step = 'Queued to resume', updated_at = CURRENT_TIMESTAMP WHERE id = ${runId};`);
+    sendJson(response, 202, { runs: listApplicationRuns() }); return true;
+  }
+  const resumeArtifactMatch = pathname.match(/^\/api\/work\/resume-versions\/(\d+)\/tex$/);
+  if (resumeArtifactMatch && request.method === "GET") {
+    const versionId = Number(resumeArtifactMatch[1]);
+    const output = runSql(
+      `SELECT application_id AS applicationId, latex
+       FROM work_resume_versions WHERE id = ${versionId} LIMIT 1;`,
+      { json: true }
+    ).trim();
+    const version = output ? JSON.parse(output)[0] : null;
+    if (!version) {
+      sendJson(response, 404, { error: "Resume version not found." });
+      return true;
+    }
+    response.writeHead(200, {
+      "content-type": "application/x-tex; charset=utf-8",
+      "content-disposition": `attachment; filename="${resumeArtifactName(version.applicationId, versionId, "tex")}"`,
+      "cache-control": "no-store"
+    });
+    response.end(version.latex);
+    return true;
+  }
+
+  const prepareInternshipMatch = pathname.match(/^\/api\/work\/internships\/([a-f0-9]{32})\/prepare$/);
+  if (prepareInternshipMatch && request.method === "POST") {
+    const result = await prepareInternshipApplication(prepareInternshipMatch[1], await readBody(request));
+    sendJson(response, 201, {
+      ...result,
+      applications: listWorkApplications(),
+      runs: listApplicationRuns(),
+      counts: internshipCounts()
+    });
+    return true;
+  }
+
+  const runResumeMatch = pathname.match(/^\/api\/work\/runs\/(\d+)\/resume$/);
+  if (runResumeMatch && request.method === "POST") {
+    const runId = Number(runResumeMatch[1]);
+    const body = await readBody(request);
+    const latex = String(body.latex || "");
+    if (!latex.trim() || latex.length > 500_000) {
+      sendJson(response, 400, { error: "A valid LaTeX resume is required." });
+      return true;
+    }
+    const output = runSql(
+      `SELECT application_id AS applicationId, resume_version_id AS resumeVersionId
+       FROM work_application_runs WHERE id = ${runId} LIMIT 1;`,
+      { json: true }
+    ).trim();
+    const run = output ? JSON.parse(output)[0] : null;
+    if (!run) {
+      sendJson(response, 404, { error: "Application run not found." });
+      return true;
+    }
+    const previousOutput = runSql(
+      `SELECT template_id AS templateId, label, keywords_json AS keywordsJson
+       FROM work_resume_versions WHERE id = ${Number(run.resumeVersionId || 0)} LIMIT 1;`,
+      { json: true }
+    ).trim();
+    const previous = previousOutput ? JSON.parse(previousOutput)[0] : {};
+    runSql(
+      `INSERT INTO work_resume_versions
+         (application_id, template_id, label, latex, tailoring_status, tailoring_summary, keywords_json)
+       VALUES (${run.applicationId}, ${Number(previous.templateId || 0) || "NULL"},
+         ${sqlString(String(body.label || previous.label || "Tailored resume").slice(0, 220))},
+         ${sqlString(latex)}, 'tailored', ${sqlString(String(body.summary || "Tailored resume reviewed and saved.").slice(0, 2000))},
+         ${sqlString(previous.keywordsJson || "[]")});`
+    );
+    const versionId = Number(runSql("SELECT id FROM work_resume_versions ORDER BY id DESC LIMIT 1;").trim());
+    const texPath = writeResumeArtifact(run.applicationId, versionId, latex);
+    const pdfPath = await compilePdf(texPath);
+    runSql(`UPDATE work_resume_versions SET tex_path = ${sqlString(texPath)}, pdf_path = ${sqlString(pdfPath)} WHERE id = ${versionId};`);
+    runSql(
+      `UPDATE work_application_runs
+       SET resume_version_id = ${versionId}, current_step = 'Resume reviewed', review_reason = 'Review application answers before submission.', updated_at = CURRENT_TIMESTAMP
+       WHERE id = ${runId};
+       UPDATE work_applications SET resume_version_id = ${versionId}, updated_at = CURRENT_TIMESTAMP WHERE id = ${run.applicationId};`
+    );
+    sendJson(response, 200, { versionId, applications: listWorkApplications(), runs: listApplicationRuns() });
+    return true;
+  }
+
+  const approveRunMatch = pathname.match(/^\/api\/work\/runs\/(\d+)\/approve$/);
+  if (approveRunMatch && request.method === "POST") {
+    const runId = Number(approveRunMatch[1]);
+    if (runSql(`SELECT status FROM work_application_runs WHERE id = ${runId};`).trim() !== 'review') {
+      sendJson(response, 409, { error: 'This run is not awaiting resume approval.' }); return true;
+    }
+    runSql(
+      `UPDATE work_application_runs
+       SET status = 'ready', current_step = 'Ready for browser agent', review_reason = 'Final submission still requires approval.', updated_at = CURRENT_TIMESTAMP
+       WHERE id = ${runId};
+       UPDATE work_applications SET automation_status = 'ready', updated_at = CURRENT_TIMESTAMP
+       WHERE id = (SELECT application_id FROM work_application_runs WHERE id = ${runId});`
+    );
+    ensureBrowserAgent(runId);
+    sendJson(response, 200, { runs: listApplicationRuns(), applications: listWorkApplications() });
+    return true;
+  }
+
+  const runQuestionsMatch = pathname.match(/^\/api\/work\/runs\/(\d+)\/answers$/);
+  if (runQuestionsMatch && request.method === "GET") {
+    sendJson(response, 200, { questions: openRunQuestions(Number(runQuestionsMatch[1])) });
+    return true;
+  }
+
+  const cancelRunMatch = pathname.match(/^\/api\/work\/runs\/(\d+)\/cancel$/);
+  if (cancelRunMatch && request.method === 'POST') {
+    const runId = Number(cancelRunMatch[1]);
+    const state = runSql(`SELECT status FROM work_application_runs WHERE id=${runId};`).trim();
+    if (!state) { sendJson(response, 404, { error: 'Application run not found.' }); return true; }
+    if (['submitted','submitting','submission_unknown'].includes(state)) { sendJson(response, 409, { error: 'This run must be reconciled rather than dismissed.' }); return true; }
+    activeBrowserRuns.get(runId)?.kill('SIGTERM'); activeCodexRuns.get(runId)?.kill('SIGTERM');
+    runSql(`UPDATE work_application_runs SET status='cancelled', cli_status='cancelled', current_step='Dismissed', review_reason='Preserved in history.', updated_at=CURRENT_TIMESTAMP WHERE id=${runId};
+      UPDATE work_application_answers SET resolved_at=CURRENT_TIMESTAMP WHERE run_id=${runId} AND resolved_at='';`);
+    sendJson(response, 200, { runs: listApplicationRuns(), applications: listWorkApplications() }); return true;
+  }
+
+  if (runQuestionsMatch && request.method === "POST") {
+    const runId = Number(runQuestionsMatch[1]);
+    const body = await readBody(request);
+    const incoming = (Array.isArray(body.answers) ? body.answers : []).slice(0, 100)
+      .map((item) => ({ question: String(item.question || "").trim(), answer: String(item.answer || "").trim() }))
+      .filter((item) => item.question && item.answer);
+    if (!incoming.length) {
+      sendJson(response, 400, { error: "Answer at least one open question before resuming." });
+      return true;
+    }
+    const exists = Number(runSql(`SELECT COUNT(*) FROM work_application_runs WHERE id = ${runId};`).trim());
+    if (!exists) {
+      sendJson(response, 404, { error: "Application run not found." });
+      return true;
+    }
+    const runState = runSql(`SELECT status FROM work_application_runs WHERE id = ${runId};`).trim();
+    if (['submitted','submitting','submission_unknown'].includes(runState)) { sendJson(response, 409, { error: 'Cannot resume this submission automatically.' }); return true; }
+    for (const item of incoming) {
+      if (reusableQuestion(item.question)) saveAnswerMemory(item.question, item.answer);
+      runSql(
+        `UPDATE work_application_answers
+         SET answer = ${sqlString(item.answer.slice(0, 5000))}, source = 'user', confidence = 'confirmed',
+             needs_review = 0, resolved_at = CURRENT_TIMESTAMP
+         WHERE run_id = ${runId} AND question = ${sqlString(item.question.slice(0, 2000))};`
+      );
+    }
+    appendRunEventLog(runId, incoming.map((item) => ({
+      type: "answer_confirmed",
+      detail: `Confirmed “${item.question}” and stored it for later applications.`
+    })));
+    const remaining = openRunQuestions(runId);
+    if (remaining.length) {
+      runSql(
+        `UPDATE work_application_runs
+         SET review_reason = ${sqlString(`Still waiting on: ${remaining.map((item) => item.question).join("; ")}`.slice(0, 2000))},
+             updated_at = CURRENT_TIMESTAMP
+         WHERE id = ${runId};`
+      );
+      sendJson(response, 200, { resumed: false, questions: remaining, runs: listApplicationRuns() });
+      return true;
+    }
+    runSql(
+      `UPDATE work_application_runs
+       SET status = 'ready', current_step = 'Resuming with confirmed answers',
+           cli_status = 'browser_running', cli_completed_at = '',
+           review_reason = 'Answers confirmed. The browser agent is continuing the application.',
+           updated_at = CURRENT_TIMESTAMP
+       WHERE id = ${runId};
+       UPDATE work_applications SET automation_status = 'ready', updated_at = CURRENT_TIMESTAMP
+       WHERE id = (SELECT application_id FROM work_application_runs WHERE id = ${runId});`
+    );
+    const started = ensureBrowserAgent(runId);
+    sendJson(response, 202, {
+      resumed: true,
+      started: started.started !== false,
+      questions: [],
+      runs: listApplicationRuns(),
+      applications: listWorkApplications()
+    });
+    return true;
+  }
+
+  const submitRunMatch = pathname.match(/^\/api\/work\/runs\/(\d+)\/submit$/);
+  if (submitRunMatch && request.method === "POST") {
+    const runId = Number(submitRunMatch[1]);
+    const output = runSql(
+      `SELECT status FROM work_application_runs WHERE id = ${runId} LIMIT 1;`,
+      { json: true }
+    ).trim();
+    const run = output ? JSON.parse(output)[0] : null;
+    if (!run) {
+      sendJson(response, 404, { error: "Application run not found." });
+      return true;
+    }
+    if (run.status !== "awaiting_submission") {
+      sendJson(response, 409, { error: "This run has not reached the final submission gate yet." });
+      return true;
+    }
+    runSql(
+      `UPDATE work_application_runs
+       SET submit_approved = 1, status = 'ready', current_step = 'Submitting with your approval',
+           cli_status = 'browser_running', cli_completed_at = '',
+           review_reason = 'You approved the final submission for this application.',
+           updated_at = CURRENT_TIMESTAMP
+       WHERE id = ${runId};
+       UPDATE work_applications SET automation_status = 'submitting', updated_at = CURRENT_TIMESTAMP
+       WHERE id = (SELECT application_id FROM work_application_runs WHERE id = ${runId});`
+    );
+    appendRunEventLog(runId, [{ type: "submit_approved", detail: "User approved the final external submission." }]);
+    const started = ensureBrowserAgent(runId);
+    sendJson(response, 202, {
+      started: started.started !== false,
+      runs: listApplicationRuns(),
+      applications: listWorkApplications()
+    });
+    return true;
+  }
+
+  if (pathname === "/api/work/agent/answer-memory" && request.method === "GET") {
+    sendJson(response, 200, { answers: listAnswerMemory() });
+    return true;
+  }
+
+  const forgetAnswerMatch = pathname.match(/^\/api\/work\/agent\/answer-memory\/(\d+)$/);
+  if (forgetAnswerMatch && request.method === "DELETE") {
+    runSql(`DELETE FROM work_agent_answer_memory WHERE id = ${Number(forgetAnswerMatch[1])};`);
+    sendJson(response, 200, { answers: listAnswerMemory() });
+    return true;
+  }
+
+  const checkpointRunMatch = pathname.match(/^\/api\/work\/runs\/(\d+)\/checkpoint$/);
+  const accountRunMatch = pathname.match(/^\/api\/work\/runs\/(\d+)\/account$/);
+  if (accountRunMatch && request.method === 'POST') {
+    const body = await readBody(request);
+    const host = String(body.host || '').toLowerCase().replace(/[^a-z0-9.-]/g, '').slice(0, 180);
+    const email = String(body.email || '').trim().toLowerCase().slice(0, 300);
+    if (!host || !email) { sendJson(response, 400, { error: 'Account host and email are required.' }); return true; }
+    const service = `Lifepane ATS - ${host}`;
+    runSql(`INSERT INTO work_ats_accounts(host,email,keychain_service) VALUES(${sqlString(host)},${sqlString(email)},${sqlString(service)})
+      ON CONFLICT(host) DO UPDATE SET email=excluded.email,keychain_service=excluded.keychain_service,last_used_at=CURRENT_TIMESTAMP;`);
+    appendRunEventLog(Number(accountRunMatch[1]), [{ type: 'ats_account', detail: `Credential stored in macOS Keychain for ${email} at ${host}.` }]);
+    sendJson(response, 200, { accounts: listAtsAccounts() }); return true;
+  }
+  if (checkpointRunMatch && request.method === "POST") {
+    const runId = Number(checkpointRunMatch[1]);
+    const body = await readBody(request);
+    const allowedStatuses = ["ready", "running", "blocked", "awaiting_submission", "submitting", "submission_unknown", "submitted", "failed"];
+    const status = allowedStatuses.includes(body.status) ? body.status : "running";
+    const terminalStatuses = ["blocked", "awaiting_submission", "submission_unknown", "submitted", "failed"];
+    const currentRun = JSON.parse(runSql(`SELECT status, submit_approved FROM work_application_runs WHERE id = ${runId};`, { json: true }) || '[]')[0];
+    if (!currentRun) { sendJson(response, 404, { error: 'Run not found.' }); return true; }
+    if (currentRun.status === 'submitted') { sendJson(response, 409, { error: 'Application is already submitted.' }); return true; }
+    if (['submitting','submitted'].includes(status) && !currentRun.submit_approved) {
+      sendJson(response, 409, { error: 'Submission is not authorized for this run.' }); return true;
+    }
+    if (status === 'submitted' && (currentRun.status !== 'submitting' || !body.events?.some(event => event.type === 'submission_receipt' && event.detail))) {
+      sendJson(response, 409, { error: 'A submission receipt is required.' }); return true;
+    }
+    const currentStep = String(body.currentStep || "Browser agent working").slice(0, 240);
+    const browserUrl = String(body.browserUrl || "").slice(0, 2000);
+    const reviewReason = String(body.reviewReason || "").slice(0, 2000);
+    const exists = appendRunEventLog(runId, body.events);
+    if (!exists) {
+      sendJson(response, 404, { error: "Application run not found." });
+      return true;
+    }
+    const usedFromMemory = [];
+    const incomingMissingQuestions = [];
+    for (const answer of Array.isArray(body.answers) ? body.answers.slice(0, 100) : []) {
+      const question = String(answer.question || "").slice(0, 2000);
+      const value = String(answer.answer || "").slice(0, 5000);
+      const needsReview = answer.needsReview ? 1 : 0;
+      if (needsReview && question) incomingMissingQuestions.push(question);
+      if (answer.source === "memory") usedFromMemory.push(question);
+      // A run that blocks on the same question across several passes should not
+      // stack duplicate open questions in the review queue.
+      runSql(
+        `INSERT INTO work_application_answers (run_id, question, answer, source, confidence, needs_review)
+         SELECT ${runId}, ${sqlString(question)}, ${sqlString(value)},
+           ${sqlString(String(answer.source || "profile").slice(0, 80))},
+           ${sqlString(String(answer.confidence || "confirmed").slice(0, 40))}, ${needsReview}
+         WHERE ${needsReview} = 0 OR NOT EXISTS (
+           SELECT 1 FROM work_application_answers
+           WHERE run_id = ${runId} AND question = ${sqlString(question)}
+             AND needs_review = 1 AND resolved_at = ''
+         );`
+      );
+    }
+    if (body.replaceOpenQuestions === true) {
+      const keep = incomingMissingQuestions.length ? `AND question NOT IN (${incomingMissingQuestions.map(sqlString).join(',')})` : '';
+      runSql(`UPDATE work_application_answers SET resolved_at=CURRENT_TIMESTAMP WHERE run_id=${runId} AND needs_review=1 AND resolved_at='' ${keep};`);
+    }
+    recordAnswerMemoryUse(usedFromMemory);
+    const submittedDate = new Intl.DateTimeFormat('en-US', { timeZone: 'America/New_York', month:'numeric',day:'numeric',year:'numeric' }).format(new Date());
+    const submissionUpdates = status === 'submitted' ? `
+      UPDATE work_applications SET status='Applied', applied_date=CASE WHEN applied_date='' THEN ${sqlString(submittedDate)} ELSE applied_date END
+      WHERE id=(SELECT application_id FROM work_application_runs WHERE id=${runId});
+      INSERT INTO work_status_history(application_id,status,note) SELECT application_id,'Applied','Employer receipt confirmed by application agent' FROM work_application_runs WHERE id=${runId};
+      UPDATE work_internships SET decision='applied',archived_at=CURRENT_TIMESTAMP WHERE source_key=(SELECT source_key FROM work_application_runs WHERE id=${runId});` : '';
+    runSql(
+      `BEGIN IMMEDIATE; UPDATE work_application_runs
+       SET status = ${sqlString(status)}, current_step = ${sqlString(currentStep)},
+           cli_status = CASE WHEN ${sqlString(status)} IN (${terminalStatuses.map((value) => sqlString(value)).join(", ")}) THEN 'complete' ELSE cli_status END,
+           cli_completed_at = CASE WHEN ${sqlString(status)} IN (${terminalStatuses.map((value) => sqlString(value)).join(", ")}) THEN CURRENT_TIMESTAMP ELSE cli_completed_at END,
+           completed_at = CASE WHEN ${sqlString(status)} = 'submitted' THEN CURRENT_TIMESTAMP ELSE completed_at END,
+           submit_approved = CASE WHEN ${sqlString(status)} = 'submitted' THEN 0 ELSE submit_approved END,
+           browser_url = CASE WHEN ${sqlString(browserUrl)} = '' THEN browser_url ELSE ${sqlString(browserUrl)} END,
+           review_reason = ${sqlString(reviewReason)},
+           started_at = CASE WHEN started_at = '' THEN CURRENT_TIMESTAMP ELSE started_at END,
+           updated_at = CURRENT_TIMESTAMP
+       WHERE id = ${runId};
+       UPDATE work_applications
+       SET automation_status = ${sqlString(status)}, updated_at = CURRENT_TIMESTAMP
+       WHERE id = (SELECT application_id FROM work_application_runs WHERE id = ${runId});
+       ${submissionUpdates} COMMIT;`
+    );
+    sendJson(response, 200, { runs: listApplicationRuns(), applications: listWorkApplications() });
+    return true;
+  }
+
+  if (pathname === "/api/work/internships" && request.method === "GET") {
+    let refresh = {};
+    let warning = "";
+    try {
+      refresh = await refreshWorkInternships({ force: requestUrl.searchParams.get("force") === "1" });
+    } catch (error) {
+      warning = error.message || "Internships could not be refreshed.";
+    }
+    sendJson(response, 200, {
+      internships: listWorkInternships(),
+      counts: internshipCounts(),
+      checkedAt: getPortalMeta("work_internships_checked_at"),
+      sourceUrl: "https://github.com/SimplifyJobs/Summer2027-Internships",
+      warning,
+      ...refresh
+    });
+    return true;
+  }
+
+  const workInternshipDecisionMatch = pathname.match(/^\/api\/work\/internships\/([a-f0-9]{32})\/decision$/);
+  if (workInternshipDecisionMatch && request.method === "POST") {
+    const sourceKey = workInternshipDecisionMatch[1];
+    const body = await readBody(request);
+    const decision = ["pending", "will_apply", "applied", "didnt_apply"].includes(body.decision)
+      ? body.decision
+      : "";
+    if (!decision) {
+      sendJson(response, 400, { error: "Invalid internship decision." });
+      return true;
+    }
+    const output = runSql(
+      `SELECT source_key AS sourceKey, company, role, location,
+              application_url AS applicationUrl, application_id AS applicationId
+       FROM work_internships
+       WHERE source_key = ${sqlString(sourceKey)}
+       LIMIT 1;`,
+      { json: true }
+    ).trim();
+    const internship = output ? JSON.parse(output)[0] : null;
+    if (!internship) {
+      sendJson(response, 404, { error: "Internship not found." });
+      return true;
+    }
+
+    let applicationId = Number(internship.applicationId || 0);
+    if (decision === "applied" && !applicationId) {
+      const today = new Intl.DateTimeFormat("en-US", {
+        timeZone: "America/New_York",
+        month: "numeric",
+        day: "numeric",
+        year: "numeric"
+      }).format(new Date());
+      runSql(
+        `INSERT INTO work_applications (company, role, status, applied_date, portal_url, notes)
+         VALUES (
+           ${sqlString(internship.company)}, ${sqlString(internship.role)}, 'Applied',
+           ${sqlString(today)}, ${sqlString(internship.applicationUrl)},
+           ${sqlString(`Imported from Summer 2027 Internships · ${internship.location}`)}
+         );`
+      );
+      applicationId = Number(runSql("SELECT id FROM work_applications ORDER BY id DESC LIMIT 1;").trim());
+      insertWorkStatusHistory(applicationId, "Applied", "Imported from internship queue");
+    }
+    const archivedAt = ["applied", "didnt_apply"].includes(decision) ? "CURRENT_TIMESTAMP" : "''";
+    runSql(
+      `UPDATE work_internships
+       SET decision = ${sqlString(decision)},
+           application_id = ${applicationId || "NULL"},
+           archived_at = ${archivedAt}
+       WHERE source_key = ${sqlString(sourceKey)};`
+    );
+    sendJson(response, 200, {
+      internships: listWorkInternships(),
+      counts: internshipCounts(),
+      applications: listWorkApplications()
+    });
+    return true;
+  }
+
   if (pathname === "/api/work/applications" && request.method === "POST") {
     const body = await readBody(request);
     const status = workStatus(body.status || "Saved");
@@ -2336,6 +4086,12 @@ async function handleApi(request, response) {
 
 function sendStatic(request, response) {
   const requestPath = new URL(request.url, `http://${request.headers.host}`).pathname;
+  // Local course navigation is optional and never required by a fresh checkout.
+  if (requestPath === "/local-classes.js" && !existsSync(join(publicDir, "local-classes.js"))) {
+    response.writeHead(200, { "content-type": mimeTypes[".js"] });
+    response.end("// No local course navigation configured.\n");
+    return;
+  }
   const vendorFile = vendorFiles[requestPath];
   if (vendorFile) {
     if (!existsSync(vendorFile)) {
@@ -2363,9 +4119,32 @@ function sendStatic(request, response) {
 
 initDatabase();
 normalizeExistingDates();
+// A process restart is not evidence that an external submission failed.
+runSql(`UPDATE work_application_runs SET status = CASE WHEN status = 'submitting' THEN 'submission_unknown' ELSE 'blocked' END,
+  cli_status = 'interrupted', current_step = 'Interrupted by server restart',
+  review_reason = CASE WHEN status = 'submitting' THEN 'Check the employer portal for a receipt before retrying.' ELSE 'Resume this run to continue from its saved checkpoint.' END,
+  updated_at = CURRENT_TIMESTAMP WHERE status IN ('discovering','tailoring','ready','running','submitting');`);
+const agentScheduler = setInterval(async () => {
+  if (process.env.LIFEPANE_AGENT_PAUSED === '1') return;
+  await runAutopilotTick();
+  if (activeBrowserRuns.size) return;
+  const next = runSql(`SELECT id FROM work_application_runs WHERE status IN ('ready','discovering') ORDER BY id LIMIT 1;`).trim();
+  if (next) ensureBrowserAgent(Number(next));
+}, 1500);
+agentScheduler.unref();
 
 const server = createServer(async (request, response) => {
   try {
+    if (request.url.startsWith('/api/')) {
+      const host = request.headers.host || '';
+      if (!['127.0.0.1', 'localhost'].includes(host.split(':')[0])) { sendJson(response, 403, { error: 'Local requests only.' }); return; }
+      if (request.headers.origin && ![`http://127.0.0.1:${port}`, `http://localhost:${port}`].includes(request.headers.origin)) {
+        sendJson(response, 403, { error: 'Cross-origin API requests are not allowed.' }); return;
+      }
+      if (/\/runs\/\d+\/(checkpoint|discovery|draft-answers|navigation-plan|account|preview)(?:\?|$)/.test(request.url) && request.method === 'POST' && request.headers['x-lifepane-worker'] !== workerToken) {
+        sendJson(response, 403, { error: 'Worker authentication required.' }); return;
+      }
+    }
     if (await handleApi(request, response)) {
       return;
     }
@@ -2383,6 +4162,9 @@ server.listen(port, "127.0.0.1", () => {
 });
 
 function shutdown() {
+  clearInterval(agentScheduler);
+  stopAutopilotWakeLock();
+  for (const child of [...activeBrowserRuns.values(), ...activeCodexRuns.values()]) child.kill('SIGTERM');
   server.close(() => {
     process.exit(0);
   });

@@ -18,6 +18,8 @@ Lifepane stores its primary data in local SQLite, serves a lightweight browser i
 - Student-loan interest, graduation-aware debt projections, and credit-card liabilities
 - Accounting equation, ratios, trial balance, statements, adjustments, and journal entries
 - Work-application pipeline with deadlines, status history, search, and flow visualization
+- Internship discovery with recent-listing filters and saved application tracking
+- Reusable Classes pages with course creation, JSON imports, lessons, and practice questions
 - Personal profile with occupations, education, social links, preferences, and photo cropping
 - Optional Plaid review queue with local caching and explicit transaction approval
 
@@ -87,6 +89,22 @@ npm run dev
 Open [http://localhost:3000](http://localhost:3000).
 
 The app creates `data/life-portal.sqlite` on first run. The legacy filename is retained so existing Life Portal installations keep their data after upgrading to Lifepane. Keep `.env` and `data/` private.
+
+## Classes
+
+Open **Classes** to create a course, copy its course-generation prompt, and import the JSON produced from your own materials. Lessons and practice questions are saved in this browser's local storage; they are separate from SQLite and are not synced between browsers.
+
+The repository includes the reusable Classes interface and shared authoring tools, with no personal course content. Private course folders and `public/local-classes.js` are ignored by Git. The optional script adds local course navigation before the main app loads; a fresh checkout works without it. Local macOS builds copy the local public folder, including any private courses, so review bundle contents before sharing an app build.
+
+## Development checks
+
+Requires Node.js and the `sqlite3` command-line tool.
+
+```sh
+npm test
+```
+
+Optional browser integration tests require Google Chrome and additional application-agent dependencies. See [application-agent verification and dependencies](docs/application-agent-status.md). Agent controls are currently hidden in the main interface; the backend and command-line tools remain available. These tests do not establish successful submissions to live employers.
 
 ## macOS app
 

@@ -8,3 +8,10 @@ data/
 *.sqlite-*
 npm-debug.log*
 dist/
+tmp/
+
+# Private course content and local navigation
+/public/local-classes.js
+/public/study-studio/
+/public/badm-study/
+/public/stat-study/

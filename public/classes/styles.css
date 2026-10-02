@@ -1,0 +1,25 @@
+.classes-empty { min-height: 100vh; display: grid; place-items: center; padding: 32px; }
+.classes-empty > div { max-width: 620px; padding: 42px; border-top: 5px solid var(--ink); background: var(--white); }
+.classes-empty p { color: var(--muted); font-size: 17px; line-height: 1.7; }
+.class-switcher { padding: 18px 20px; border-bottom: 1px solid var(--line); background: #f7f8fa; }
+.class-switcher > span { display: block; margin-bottom: 9px; color: var(--muted); font: 700 11px "SFMono-Regular", Menlo, monospace; letter-spacing: .1em; text-transform: uppercase; }
+.class-switcher button { width: 100%; padding: 9px 0; border: 0; background: transparent; text-align: left; color: var(--muted); }
+.class-switcher button.is-active { color: var(--ink); font-weight: 800; }
+.class-switcher .new-class-button { margin-top: 7px; color: var(--blue-dark); font-weight: 800; }
+.course-danger-button { padding: 9px 12px; border: 1px solid #d7a8a4; background: var(--white); color: var(--red); font-size: 12px; font-weight: 700; }
+.empty-course { max-width: 720px; padding: 36px 0; }
+.empty-course h1 { font-size: 36px; }
+.empty-course p { color: var(--muted); font-size: 17px; line-height: 1.7; }
+.generic-question-type { margin: 0 0 9px; color: var(--blue); font: 700 11px "SFMono-Regular", Menlo, monospace; letter-spacing: .1em; text-transform: uppercase; }
+.generic-learning { max-width: 820px; }
+.generic-learning textarea { width: 100%; min-height: 180px; margin: 22px 0 16px; padding: 16px; border: 1px solid var(--line); border-radius: 0; resize: vertical; }
+.new-class-dialog { width: min(520px, calc(100vw - 32px)); padding: 0; border: 1px solid var(--line); background: var(--paper); color: var(--ink); }
+.new-class-dialog::backdrop { background: rgba(16,24,40,.52); }
+.new-class-dialog form { padding: 24px; }
+.new-class-head { margin: -24px -24px 22px; padding: 20px 24px; border-bottom: 1px solid var(--line); display: flex; justify-content: space-between; background: var(--white); }
+.new-class-head p { margin: 0 0 4px; color: var(--blue); font: 700 11px "SFMono-Regular", Menlo, monospace; letter-spacing: .1em; text-transform: uppercase; }
+.new-class-head h2 { margin: 0; }
+.new-class-head button { border: 0; background: transparent; color: var(--muted); font-weight: 700; }
+.new-class-dialog label { display: grid; gap: 7px; margin: 16px 0; color: var(--muted); font-size: 13px; font-weight: 700; }
+.new-class-dialog input { padding: 12px; border: 1px solid var(--line); border-radius: 0; background: var(--white); color: var(--ink); font: inherit; }
+@media (max-width: 760px) { .class-switcher { display: flex; gap: 16px; overflow-x: auto; } .class-switcher > span { display: none; } .class-switcher button { width: auto; white-space: nowrap; } }

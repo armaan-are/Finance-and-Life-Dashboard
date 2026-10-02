@@ -41,10 +41,12 @@ fi
 rm -rf "${resources_dir}"
 mkdir -p "${resources_dir}"
 cp "${project_root}/server.js" "${resources_dir}/server.js"
+cp "${project_root}/package.json" "${resources_dir}/package.json"
 cp -R "${project_root}/public" "${resources_dir}/public"
+cp -R "${project_root}/scripts" "${resources_dir}/scripts"
 cp -R "${project_root}/node_modules" "${resources_dir}/node_modules"
 
-if [[ -f "${project_root}/.env" ]]; then
+if [[ ! -f "${support_dir}/.env" && -f "${project_root}/.env" ]]; then
   cp "${project_root}/.env" "${support_dir}/.env"
   chmod 600 "${support_dir}/.env"
 fi

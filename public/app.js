@@ -160,6 +160,43 @@ const sankeyTransactionsSummary = document.querySelector("[data-sankey-transacti
 const sankeyTransactionsList = document.querySelector("[data-sankey-transactions-list]");
 const workSankeyDialog = document.querySelector("[data-work-sankey-dialog]");
 const workSankeyChart = document.querySelector("[data-work-sankey-chart]");
+const internshipQueueDialog = document.querySelector("[data-internship-queue-dialog]");
+const internshipQueueCard = document.querySelector("[data-internship-queue-card]");
+const internshipQueueSummary = document.querySelector("[data-internship-queue-summary]");
+const internshipQueueProgress = document.querySelector("[data-internship-queue-progress]");
+const internshipNotificationCount = document.querySelector("[data-internship-notification-count]");
+const internshipSourceStatus = document.querySelector("[data-internship-source-status]");
+const internshipPreviousButton = document.querySelector("[data-internship-previous]");
+const internshipNextButton = document.querySelector("[data-internship-next]");
+const internshipFilterButtons = [...document.querySelectorAll("[data-internship-filter]")];
+const workAgentDialog = document.querySelector("[data-work-agent-dialog]");
+const workAgentForm = document.querySelector("[data-work-agent-form]");
+const workAgentStatus = document.querySelector("[data-work-agent-status]");
+const workAgentModelStatus = document.querySelector("[data-work-agent-model-status]");
+const workAgentRunList = document.querySelector("[data-work-agent-run-list]");
+const workAgentRunCount = document.querySelector("[data-work-agent-run-count]");
+const workAgentTerminalStatus = document.querySelector("[data-work-agent-terminal-status]");
+const workAgentTerminalOutput = document.querySelector("[data-work-agent-terminal-output]");
+const workAgentAutopilotState = document.querySelector("[data-work-agent-autopilot-state]");
+const workAgentAutopilotProgress = document.querySelector("[data-work-agent-autopilot-progress]");
+const workAgentAutopilotStatus = document.querySelector("[data-work-agent-autopilot-status]");
+const startWorkAutopilotButton = document.querySelector("[data-start-work-autopilot]");
+const pauseWorkAutopilotButton = document.querySelector("[data-pause-work-autopilot]");
+const quickWorkAutopilotTarget = document.querySelector('[data-work-autopilot-quick-target]');
+const quickStartWorkAutopilotButton = document.querySelector('[data-start-work-autopilot-quick]');
+const quickPauseWorkAutopilotButton = document.querySelector('[data-pause-work-autopilot-quick]');
+const uploadWorkTranscriptButton = document.querySelector('[data-upload-work-transcript]');
+const workAgentTranscriptState = document.querySelector('[data-work-agent-transcript-state]');
+const viewWorkTranscript = document.querySelector('[data-view-work-transcript]');
+const workAgentAccountList = document.querySelector('[data-work-agent-account-list]');
+const workAgentPolicy = document.querySelector('[data-work-agent-policy]');
+const workAgentBrowserCompany = document.querySelector('[data-work-agent-browser-company]');
+const workAgentBrowserOpen = document.querySelector('[data-work-agent-browser-open]');
+const workAgentBrowserFrame = document.querySelector('[data-work-agent-browser-frame]');
+const workAgentBrowserPreview = document.querySelector('[data-work-agent-browser-preview]');
+const workAgentBrowserEmpty = document.querySelector('[data-work-agent-browser-empty]');
+const workAgentBrowserStatus = document.querySelector('[data-work-agent-browser-status]');
+const workAgentBrowserStep = document.querySelector('[data-work-agent-browser-step]');
 const openAccountingButton = document.querySelector("[data-open-accounting]");
 const classElements = {
   tabs: document.querySelector("[data-class-tabs]"),
@@ -260,6 +297,17 @@ let plaidAccountsStatus = "";
 let plaidScriptPromise = null;
 let categoryLedger = "spending";
 let workQuery = "";
+let workInternships = [];
+let workInternshipCounts = { queued: 0, pending: 0, willApply: 0, applied: 0, archived: 0 };
+let workInternshipIndex = 0;
+let workInternshipFilter = "all";
+let workInternshipsLoaded = false;
+let workInternshipsLoading = false;
+let workAgentData = { profile: {}, templates: [], runs: [], autopilot: { status: 'off', targetCount: 1000, stats: {} }, codexCli: { available: false, model: "gpt-5.5" } };
+let workAgentPollTimer = null;
+let workAgentLoaded = false;
+let selectedWorkAgentRunId = 0;
+let preparingInternshipSourceKey = "";
 let assetsChartRange = "1y";
 const assetsTuitionNormalizedKey = "lifePortal.assetsTuitionNormalized";
 let assetsTuitionNormalized = localStorage.getItem(assetsTuitionNormalizedKey) === "true";
@@ -268,6 +316,40 @@ let assetsRenderedKey = "";
 const sankeySimulationStorageKey = "lifePortal.financeSankeySimulations";
 const sankeySimulationEnabledKey = "lifePortal.financeSankeySimulationEnabled";
 const classStorageKey = "lifePortal.classes";
+const classIconLibrary = {
+  book: {
+    label: "Book",
+    paths: ['<path d="M4 5.5h6.5a3 3 0 0 1 3 3V19a3 3 0 0 0-3-3H4z"/>', '<path d="M20 5.5h-6.5a3 3 0 0 0-3 3V19a3 3 0 0 1 3-3H20z"/>']
+  },
+  code: {
+    label: "Code",
+    paths: ['<path d="m8.5 8-4 4 4 4"/>', '<path d="m15.5 8 4 4-4 4"/>', '<path d="m13.5 5-3 14"/>']
+  },
+  calculator: {
+    label: "Calculator",
+    paths: ['<rect x="5" y="3" width="14" height="18" rx="1"/>', '<path d="M8 7h8M8 11h1M12 11h1M16 11h1M8 15h1M12 15h1M16 15h1M8 18h1M12 18h5"/>']
+  },
+  flask: {
+    label: "Science",
+    paths: ['<path d="M9 3h6M10 3v6l-5 9a2 2 0 0 0 1.8 3h10.4a2 2 0 0 0 1.8-3l-5-9V3"/>', '<path d="M7.5 15h9"/>']
+  },
+  globe: {
+    label: "World",
+    paths: ['<circle cx="12" cy="12" r="9"/>', '<path d="M3 12h18M12 3c2.3 2.5 3.5 5.5 3.5 9S14.3 18.5 12 21M12 3c-2.3 2.5-3.5 5.5-3.5 9S9.7 18.5 12 21"/>']
+  },
+  palette: {
+    label: "Art",
+    paths: ['<path d="M12 3a9 9 0 1 0 0 18h1.2a1.8 1.8 0 0 0 1.2-3.1 1.8 1.8 0 0 1 1.2-3.1H18A3 3 0 0 0 21 12a9 9 0 0 0-9-9Z"/>', '<circle cx="7.5" cy="11" r=".8"/><circle cx="9.5" cy="7.5" r=".8"/><circle cx="14" cy="7" r=".8"/><circle cx="17" cy="10" r=".8"/>']
+  },
+  music: {
+    label: "Music",
+    paths: ['<path d="M9 18V6l10-2v12"/>', '<circle cx="6.5" cy="18" r="2.5"/><circle cx="16.5" cy="16" r="2.5"/>']
+  },
+  language: {
+    label: "Language",
+    paths: ['<path d="M4 5h9M8.5 3v2M6 9c1.3 2.6 3.5 4.7 6 6M12 7c-1.2 3.5-3.7 6.5-7 8"/>', '<path d="m14 21 3.5-8 3.5 8M15.3 18h4.4"/>']
+  }
+};
 let sankeySimulations = loadSankeySimulations();
 let sankeySimulationEnabled = localStorage.getItem(sankeySimulationEnabledKey) === "true";
 let classState = loadClassState();
@@ -1859,15 +1941,26 @@ function workStatuses() {
 function workInput(row, field, value) {
   const editor = document.createElement("input");
   editor.className = `ledger-input ${field}`;
-  editor.type = field === "portalUrl" ? "url" : "text";
-  editor.value = value || "";
-  editor.addEventListener("blur", () => saveWorkField(row.id, field, ["appliedDate", "deadlineDate"].includes(field) ? normalizeDateText(editor.value) : editor.value));
+  const isDate = ["appliedDate", "deadlineDate"].includes(field);
+  editor.type = field === "portalUrl" ? "url" : isDate ? "date" : "text";
+  editor.value = isDate ? dateInputValue(value) : value || "";
+  if (isDate) {
+    editor.setAttribute("aria-label", field === "appliedDate" ? "Applied date" : "Application deadline");
+    editor.addEventListener("click", () => editor.showPicker?.());
+  }
+  editor.addEventListener(isDate ? "change" : "blur", () => saveWorkField(
+    row.id,
+    field,
+    isDate ? normalizeDateText(editor.value) : editor.value,
+    editor
+  ));
   editor.addEventListener("keydown", (event) => {
     if (event.key === "Enter") {
       editor.blur();
     }
     if (event.key === "Escape") {
-      renderCurrent();
+      editor.value = isDate ? dateInputValue(value) : value || "";
+      editor.blur();
     }
   });
   return editor;
@@ -1883,13 +1976,18 @@ function workStatusSelect(row) {
     editor.append(option);
   }
   editor.value = workStatuses().includes(row.status) ? row.status : "Saved";
-  editor.addEventListener("change", () => saveWorkField(row.id, "status", editor.value));
+  editor.dataset.status = editor.value.toLowerCase();
+  editor.setAttribute("aria-label", `Status for ${row.company || "application"}`);
+  editor.addEventListener("change", () => {
+    editor.dataset.status = editor.value.toLowerCase();
+    saveWorkField(row.id, "status", editor.value, editor);
+  });
   return editor;
 }
 
 function workCell(className, child) {
-  const element = document.createElement("div");
-  element.className = `ledger-cell ${className}`;
+  const element = document.createElement("td");
+  element.className = className;
   element.append(child);
   return element;
 }
@@ -1909,6 +2007,28 @@ function workPortalCell(row) {
   return workCell("portal", wrapper);
 }
 
+function workResumeCell(row) {
+  const wrapper = document.createElement("div");
+  wrapper.className = "work-resume-cell";
+  if (!row.resumeVersionId) {
+    const empty = document.createElement("span");
+    empty.className = "work-resume-empty";
+    empty.textContent = row.automationStatus ? "Preparing…" : "Not attached";
+    wrapper.append(empty);
+    return workCell("resume", wrapper);
+  }
+  const link = document.createElement("a");
+  link.href = `/api/work/resume-versions/${row.resumeVersionId}/tex`;
+  link.textContent = `Resume v${row.resumeVersionId}`;
+  link.title = row.resumeLabel || "Download the exact LaTeX resume used";
+  link.download = "";
+  const status = document.createElement("span");
+  status.className = `work-resume-status is-${row.resumeStatus || "pending"}`;
+  status.textContent = row.resumeStatus === "tailored" ? "Tailored" : "Review";
+  wrapper.append(link, status);
+  return workCell("resume", wrapper);
+}
+
 function workDeleteButton(row) {
   const button = document.createElement("button");
   button.className = "delete-row";
@@ -1922,12 +2042,33 @@ function workDeleteButton(row) {
   return button;
 }
 
-async function saveWorkField(id, field, value) {
-  await api(`/api/work/applications/${id}`, {
-    method: "PATCH",
-    body: JSON.stringify({ [field]: value })
-  });
-  renderCurrent();
+async function saveWorkField(id, field, value, editor) {
+  const row = (financeData.workApplications || []).find((item) => item.id === id);
+  const previous = row?.[field] ?? "";
+  if (row && previous === value) {
+    return;
+  }
+  if (row) {
+    row[field] = value;
+  }
+  editor?.classList.add("is-saving");
+  renderWorkSummary(filteredWorkApplications());
+  try {
+    const result = await api(`/api/work/applications/${id}`, {
+      method: "PATCH",
+      body: JSON.stringify({ [field]: value })
+    });
+    financeData.workApplications = result.applications || financeData.workApplications;
+    financeData.workStatuses = result.statuses || financeData.workStatuses;
+    editor?.classList.remove("is-save-error");
+  } catch (error) {
+    if (row) {
+      row[field] = previous;
+    }
+    editor?.classList.add("is-save-error");
+  } finally {
+    editor?.classList.remove("is-saving");
+  }
 }
 
 function searchableWorkText(row) {
@@ -1938,6 +2079,8 @@ function searchableWorkText(row) {
     row.appliedDate,
     row.deadlineDate,
     row.portalUrl,
+    row.resumeLabel,
+    row.resumeStatus,
     row.notes
   ].join(" ").toLowerCase();
 }
@@ -1970,10 +2113,20 @@ function renderWorkSummary(rows) {
 function renderWork() {
   const rows = filteredWorkApplications();
   renderWorkSummary(rows);
+  if (!rows.length) {
+    const row = document.createElement("tr");
+    const cell = document.createElement("td");
+    cell.className = "work-empty";
+    cell.colSpan = 8;
+    cell.textContent = workQuery ? "No applications match your search." : "No applications yet. Add one to start tracking it.";
+    row.append(cell);
+    workList.replaceChildren(row);
+    return;
+  }
   workList.replaceChildren(
     ...rows.map((row) => {
-      const element = document.createElement("div");
-      element.className = "ledger-row work-row";
+      const element = document.createElement("tr");
+      element.className = "work-row";
       element.append(workCell("company", workInput(row, "company", row.company)));
       element.append(workCell("role", workInput(row, "role", row.role)));
       element.append(workCell("status", workStatusSelect(row)));
@@ -1981,7 +2134,7 @@ function renderWork() {
       element.append(workCell("date", workInput(row, "deadlineDate", row.deadlineDate)));
       element.append(workPortalCell(row));
       element.append(workCell("notes", workInput(row, "notes", row.notes)));
-      element.append(workDeleteButton(row));
+      element.append(workCell("actions", workDeleteButton(row)));
       return element;
     })
   );
@@ -2032,36 +2185,645 @@ function renderWorkSankey() {
     return;
   }
 
-  const columns = ["Start", ...workStatuses()];
-  const maxCount = Math.max(...links.map((link) => link.count), 1);
-  workSankeyChart.replaceChildren(
-    ...columns.map((status) => {
-      const incoming = links.filter((link) => link.target === status).reduce((total, link) => total + link.count, 0);
-      const outgoing = links.filter((link) => link.source === status).reduce((total, link) => total + link.count, 0);
-      const total = Math.max(incoming, outgoing);
-      const column = document.createElement("div");
-      column.className = "sankey-column";
-      const node = document.createElement("div");
-      node.className = "sankey-node";
-      node.style.minHeight = `${34 + (total / maxCount) * 70}px`;
-      node.append(document.createElement("strong"));
-      node.append(document.createElement("span"));
-      node.children[0].textContent = status;
-      node.children[1].textContent = `${total} application${total === 1 ? "" : "s"}`;
-      column.append(node);
+  if (!window.d3?.sankey) {
+    workSankeyChart.textContent = "Sankey library did not load.";
+    return;
+  }
+  const statusCounts = new Map();
+  for (const row of rows) {
+    const status = workStatuses().includes(row.status) ? row.status : "Saved";
+    statusCounts.set(status, (statusCounts.get(status) || 0) + 1);
+  }
+  const activeStatuses = workStatuses().filter((status) => statusCounts.has(status));
+  const model = {
+    nodes: [
+      { id: "applications", name: "Applications", kind: "pool", value: rows.length },
+      ...activeStatuses.map((status) => ({ id: `status:${status}`, name: status, kind: "status", value: statusCounts.get(status) }))
+    ],
+    links: activeStatuses.map((status) => ({
+      source: "applications",
+      target: `status:${status}`,
+      value: statusCounts.get(status)
+    }))
+  };
+  const width = Math.max(900, workSankeyChart.clientWidth || 900);
+  const height = Math.max(560, 180 + activeStatuses.length * 56);
+  const svg = d3.select(workSankeyChart)
+    .append("svg")
+    .attr("class", "finance-sankey-svg")
+    .attr("viewBox", `0 0 ${width} ${height}`)
+    .attr("role", "img")
+    .attr("aria-label", "Sankey chart showing the current status of job applications");
+  const graph = d3.sankey()
+    .nodeId((node) => node.id)
+    .nodeWidth(18)
+    .nodePadding(24)
+    .extent([[190, 32], [width - 220, height - 32]])({
+      nodes: model.nodes.map((node) => ({ ...node })),
+      links: model.links.map((link) => ({ ...link }))
+    });
+  const statusColor = (status) => ({
+    Saved: "#aab2bd",
+    Applied: "#9ffcdf",
+    Screen: "#7cc7ff",
+    Interview: "#c9a7ff",
+    Offer: "#8fe39c",
+    Rejected: "#e58b8b",
+    Withdrawn: "#8a919a"
+  })[status] || "#ffffff";
+  svg.append("g")
+    .selectAll("path")
+    .data(graph.links)
+    .join("path")
+    .attr("class", "finance-sankey-link")
+    .attr("d", d3.sankeyLinkHorizontal())
+    .attr("stroke", (link) => statusColor(link.target.name))
+    .attr("stroke-width", (link) => Math.max(1, link.width))
+    .append("title")
+    .text((link) => `${link.target.name}: ${link.value} application${link.value === 1 ? "" : "s"}`);
+  const nodes = svg.append("g")
+    .selectAll("g")
+    .data(graph.nodes)
+    .join("g")
+    .attr("class", "finance-sankey-node");
+  nodes.append("rect")
+    .attr("x", (node) => node.x0)
+    .attr("y", (node) => node.y0)
+    .attr("height", (node) => Math.max(1, node.y1 - node.y0))
+    .attr("width", (node) => node.x1 - node.x0)
+    .attr("fill", (node) => node.kind === "pool" ? "#ffffff" : statusColor(node.name));
+  nodes.append("text")
+    .attr("x", (node) => node.kind === "pool" ? node.x0 - 14 : node.x1 + 14)
+    .attr("y", (node) => (node.y0 + node.y1) / 2 - 5)
+    .attr("text-anchor", (node) => node.kind === "pool" ? "end" : "start")
+    .text((node) => node.name);
+  nodes.append("text")
+    .attr("class", "finance-sankey-value")
+    .attr("x", (node) => node.kind === "pool" ? node.x0 - 14 : node.x1 + 14)
+    .attr("y", (node) => (node.y0 + node.y1) / 2 + 11)
+    .attr("text-anchor", (node) => node.kind === "pool" ? "end" : "start")
+    .text((node) => `${node.value} application${node.value === 1 ? "" : "s"}`);
+}
 
-      const outgoingLinks = links.filter((link) => link.source === status);
-      for (const link of outgoingLinks) {
-        const band = document.createElement("div");
-        band.className = "sankey-band";
-        band.style.height = `${Math.max(10, (link.count / maxCount) * 42)}px`;
-        band.textContent = `${link.count} to ${link.target}`;
-        column.append(band);
-      }
+function updateInternshipNotification() {
+  const queued = Number(workInternshipCounts.queued || workInternships.length || 0);
+  const pending = Number(workInternshipCounts.pending || 0);
+  internshipNotificationCount.textContent = String(pending);
+  internshipNotificationCount.closest("button")?.classList.toggle("has-items", pending > 0);
+  const checked = workInternshipCounts.checkedAt ? ` · checked ${workInternshipCounts.checkedAt}` : "";
+  internshipSourceStatus.textContent = queued
+    ? `${pending} new · ${queued} in your internship queue${checked}`
+    : `No new internships in your queue${checked}`;
+}
 
-      return column;
-    })
+function internshipDecisionButton(label, decision, className = "") {
+  const button = document.createElement("button");
+  button.className = `add-button internship-decision-button ${className}`.trim();
+  button.type = "button";
+  button.textContent = label;
+  button.dataset.decision = decision;
+  button.addEventListener("click", () => decideWorkInternship(decision, button));
+  return button;
+}
+
+function internshipAgeInDays(age) {
+  const text = String(age || "").trim().toLowerCase();
+  if (!text) {
+    return 0;
+  }
+  const match = text.match(/^(\d+)d$/);
+  return match ? Number(match[1]) : Number.POSITIVE_INFINITY;
+}
+
+function visibleWorkInternships() {
+  if (workInternshipFilter !== "recent") {
+    return workInternships;
+  }
+  return workInternships.filter((internship) => internshipAgeInDays(internship.age) <= 3);
+}
+
+function renderInternshipQueue() {
+  const internships = visibleWorkInternships();
+  const total = internships.length;
+  if (!total) {
+    workInternshipIndex = 0;
+    internshipQueueSummary.textContent = workInternshipFilter === "recent" ? "No internships posted in the past 3 days" : "Queue cleared";
+    internshipQueueProgress.style.width = "100%";
+    const empty = document.createElement("div");
+    empty.className = "internship-queue-empty";
+    const title = document.createElement("strong");
+    title.textContent = workInternshipFilter === "recent" ? "No recent internships." : "You’re caught up.";
+    empty.append(title);
+    internshipQueueCard.replaceChildren(empty);
+    internshipPreviousButton.disabled = true;
+    internshipNextButton.disabled = true;
+    return;
+  }
+  workInternshipIndex = Math.max(0, Math.min(workInternshipIndex, total - 1));
+  const internship = internships[workInternshipIndex];
+  const filterLabel = workInternshipFilter === "recent" ? " · past 3 days" : " · newest first";
+  internshipQueueSummary.textContent = `${workInternshipIndex + 1} of ${total}${filterLabel}`;
+  internshipQueueProgress.style.width = `${((workInternshipIndex + 1) / total) * 100}%`;
+  internshipPreviousButton.disabled = workInternshipIndex === 0;
+  internshipNextButton.disabled = workInternshipIndex === total - 1;
+
+  const cardTop = document.createElement("div");
+  cardTop.className = "internship-card-top";
+  const companyMark = document.createElement("span");
+  companyMark.className = "internship-company-mark";
+  companyMark.textContent = (internship.company || "I").trim().charAt(0).toUpperCase();
+  const age = document.createElement("span");
+  age.className = "internship-age";
+  age.textContent = internship.age ? `${internship.age} old` : "Recently posted";
+  cardTop.append(companyMark, age);
+  const cardBody = document.createElement("div");
+  cardBody.className = "internship-card-body";
+  const company = document.createElement("span");
+  company.className = "internship-company";
+  company.textContent = internship.company;
+  const role = document.createElement("h3");
+  role.textContent = internship.role;
+  const location = document.createElement("p");
+  location.className = "internship-location";
+  location.textContent = internship.location || "Location not listed";
+  const application = document.createElement("a");
+  application.className = "add-button internship-apply-link";
+  application.href = internship.applicationUrl;
+  application.target = "_blank";
+  application.rel = "noreferrer";
+  application.textContent = "Open application ↗";
+  const cardLinks = document.createElement("div");
+  cardLinks.className = "internship-card-links";
+  cardLinks.append(application);
+  cardBody.append(company, role, location, cardLinks);
+  const actions = document.createElement("div");
+  actions.className = "internship-decision-actions";
+  actions.append(
+    internshipDecisionButton("Skip", "didnt_apply", "internship-skip-button"),
+    internshipDecisionButton(internship.decision === "will_apply" ? "Saved ✓" : "Save", "will_apply", "internship-save-button"),
+    internshipDecisionButton("Applied", "applied", "internship-applied-button")
   );
+  internshipQueueCard.replaceChildren(cardTop, cardBody, actions);
+}
+
+async function loadWorkInternships({ force = false } = {}) {
+  if (workInternshipsLoading) {
+    return;
+  }
+  workInternshipsLoading = true;
+  internshipSourceStatus.textContent = "Checking Summer 2027 internships…";
+  try {
+    const result = await api(`/api/work/internships${force ? "?force=1" : ""}`);
+    workInternships = result.internships || [];
+    workInternshipCounts = {
+      ...(result.counts || {}),
+      checkedAt: result.checkedAt
+        ? new Date(result.checkedAt).toLocaleString([], { month: "short", day: "numeric", hour: "numeric", minute: "2-digit" })
+        : ""
+    };
+    workInternshipsLoaded = true;
+    updateInternshipNotification();
+    if (result.warning) {
+      internshipSourceStatus.textContent = `${internshipSourceStatus.textContent} · refresh failed: ${result.warning}`;
+    }
+    if (internshipQueueDialog?.open) {
+      renderInternshipQueue();
+    }
+  } catch (error) {
+    internshipSourceStatus.textContent = "Internship check unavailable · your saved queue is unchanged";
+  } finally {
+    workInternshipsLoading = false;
+  }
+}
+
+async function decideWorkInternship(decision, button) {
+  const internship = visibleWorkInternships()[workInternshipIndex];
+  if (!internship || button.disabled) {
+    return;
+  }
+  button.disabled = true;
+  try {
+    const result = await api(`/api/work/internships/${internship.sourceKey}/decision`, {
+      method: "POST",
+      body: JSON.stringify({ decision })
+    });
+    workInternships = result.internships || [];
+    workInternshipCounts = { ...(result.counts || {}) };
+    if (result.applications) {
+      financeData.workApplications = result.applications;
+      renderWork();
+    }
+    if (decision === "will_apply") {
+      workInternshipIndex = Math.min(workInternshipIndex + 1, visibleWorkInternships().length - 1);
+    } else {
+      workInternshipIndex = Math.min(workInternshipIndex, visibleWorkInternships().length - 1);
+    }
+    updateInternshipNotification();
+    renderInternshipQueue();
+  } catch (error) {
+    button.disabled = false;
+  }
+}
+
+function populateWorkAgentForm() {
+  const profile = workAgentData.profile || {};
+  for (const field of ["email", "phone", "address", "preferredName", "addressStreet1", "addressStreet2", "addressCity", "addressState", "addressZip", "addressCountry", "school", "major", "gpa", "linkedin", "github", "portfolio", "graduationDate", "citizenship", "workAuthorization", "sponsorship", "locationRule", "shortAnswerStyle"]) {
+    if (workAgentForm.elements[field]) workAgentForm.elements[field].value = profile[field] || "";
+  }
+  workAgentForm.elements.preferredLocations.value = (profile.preferredLocations || []).join("\n");
+  workAgentForm.elements.useChromePasswordManager.checked = profile.useChromePasswordManager !== false;
+  workAgentForm.elements.automaticSubmission.checked = profile.finalSubmitRequiresApproval === false;
+  workAgentForm.elements.certificationAuthorized.checked = profile.certificationAuthorized === true;
+  workAgentForm.elements.declineVoluntaryDemographics.checked = profile.declineVoluntaryDemographics !== false;
+  if (workAgentForm.elements.autopilotTarget) {
+    const autopilot = workAgentData.autopilot || {};
+    workAgentForm.elements.autopilotTarget.value = ['active', 'cooldown', 'paused'].includes(autopilot.status) ? (autopilot.targetCount || 1000) : 1000;
+    if (quickWorkAutopilotTarget) quickWorkAutopilotTarget.value = workAgentForm.elements.autopilotTarget.value;
+  }
+  const template = (workAgentData.templates || []).find((item) => item.isDefault) || workAgentData.templates?.[0];
+  workAgentForm.elements.templateName.value = template?.name || "Canonical Resume";
+  workAgentForm.elements.latex.value = template?.latex || "";
+  workAgentForm.dataset.templateId = String(template?.id || "");
+  workAgentModelStatus.textContent = workAgentData.codexCli?.available
+    ? `Codex CLI · ${workAgentData.codexCli.model} · low reasoning`
+    : "Codex CLI is not available";
+  renderWorkAutopilot();
+  renderWorkAgentTranscript();
+  renderWorkAgentAccounts();
+}
+
+function renderWorkAgentTranscript() {
+  const available = workAgentData.transcript?.available === true;
+  workAgentTranscriptState.textContent = available ? 'Saved securely' : 'Not saved';
+  viewWorkTranscript.hidden = !available;
+}
+
+function renderWorkAgentAccounts() {
+  const accounts = workAgentData.accounts || [];
+  if (!accounts.length) {
+    workAgentAccountList.innerHTML = '<span>No ATS accounts recorded yet.</span>';
+    return;
+  }
+  workAgentAccountList.replaceChildren(...accounts.map((account) => {
+    const row = document.createElement('div');
+    const copy = document.createElement('div');
+    const host = document.createElement('strong'); host.textContent = account.host;
+    const email = document.createElement('span'); email.textContent = account.email;
+    copy.append(host, email);
+    const keychain = document.createElement('span'); keychain.textContent = 'Keychain'; keychain.title = account.keychainService;
+    row.append(copy, keychain); return row;
+  }));
+}
+
+function renderWorkAutopilot() {
+  const autopilot = workAgentData.autopilot || { status: 'off', targetCount: 1000, stats: {} };
+  const stats = autopilot.stats || {};
+  const started = Number(stats.started || 0);
+  const target = Number(autopilot.targetCount || 1000);
+  const labels = { off: 'Off', active: 'Running', cooldown: 'Codex cooldown', paused: 'Paused', completed: 'Complete' };
+  workAgentAutopilotState.textContent = labels[autopilot.status] || autopilot.status;
+  workAgentAutopilotState.className = `is-${autopilot.status}`;
+  const submitted = Number(stats.submitted || 0);
+  workAgentAutopilotProgress.style.width = `${Math.min(100, target ? submitted / target * 100 : 0)}%`;
+  const summary = `${submitted}/${target} confirmed · ${started} attempted · ${Number(stats.blocked || 0)} need input · ${Number(stats.remainingEligible || 0)} queued`;
+  const missing = (autopilot.missing || []).length ? ` Missing: ${autopilot.missing.join(', ')}.` : '';
+  const cooldown = autopilot.status === 'cooldown' && autopilot.cooldownUntil ? ` Retrying after ${new Date(autopilot.cooldownUntil).toLocaleString()}.` : '';
+  const awake = autopilot.wakeLockActive ? ' Mac sleep prevention is active.' : '';
+  workAgentAutopilotStatus.textContent = `${summary}.${missing}${cooldown}${awake}${autopilot.lastError ? ` ${autopilot.lastError}` : ''}`.trim();
+  startWorkAutopilotButton.disabled = ['active','cooldown'].includes(autopilot.status) || !autopilot.ready;
+  startWorkAutopilotButton.textContent = ['active','cooldown'].includes(autopilot.status)
+    ? 'Autopilot running'
+    : autopilot.status === 'paused' ? 'Resume autopilot' : 'Start autopilot';
+  pauseWorkAutopilotButton.disabled = !['active','cooldown'].includes(autopilot.status);
+  if (quickStartWorkAutopilotButton) {
+    quickStartWorkAutopilotButton.disabled = ['active','cooldown'].includes(autopilot.status) || !autopilot.ready;
+    quickStartWorkAutopilotButton.textContent = ['active','cooldown'].includes(autopilot.status) ? 'Auto-applying' : autopilot.status === 'paused' ? 'Resume' : 'Start auto-apply';
+  }
+  if (quickPauseWorkAutopilotButton) quickPauseWorkAutopilotButton.disabled = !['active','cooldown'].includes(autopilot.status);
+  if (quickWorkAutopilotTarget) quickWorkAutopilotTarget.disabled = ['active','cooldown'].includes(autopilot.status);
+  if (workAgentPolicy) {
+    workAgentPolicy.textContent = workAgentData.profile?.finalSubmitRequiresApproval === false
+      ? 'Auto-submit enabled'
+      : 'Review before submit';
+    workAgentPolicy.className = workAgentData.profile?.finalSubmitRequiresApproval === false ? 'is-active' : '';
+  }
+}
+
+function runStatusLabel(run) {
+  return ({ draft: "Draft", discovering: "Opening site", tailoring: "Tailoring", review: "Needs review", ready: "Ready", running: "Running", awaiting_submission: "Ready to submit", submitting: "Submitting", submission_unknown: "Check employer receipt", submitted: "Submitted", blocked: "Needs input", cancelled: "Dismissed" })[run.status] || run.status;
+}
+
+function currentWorkAgentRun() {
+  const runs = workAgentData.runs || [];
+  const selected = runs.find((run) => run.id === selectedWorkAgentRunId);
+  if (selected) return selected;
+  const active = runs.find((run) => ['discovering', 'tailoring', 'ready', 'running', 'awaiting_submission', 'submitting'].includes(run.status));
+  const current = active || runs[0] || null;
+  selectedWorkAgentRunId = current?.id || 0;
+  return current;
+}
+
+function renderWorkAgentBrowser() {
+  const run = currentWorkAgentRun();
+  if (!run) {
+    workAgentBrowserCompany.textContent = 'No active application';
+    workAgentBrowserStatus.textContent = 'Idle';
+    workAgentBrowserStep.textContent = 'Waiting for an application';
+    workAgentBrowserFrame.dataset.state = 'empty';
+    workAgentBrowserPreview.hidden = true;
+    workAgentBrowserPreview.removeAttribute('src');
+    workAgentBrowserEmpty.hidden = false;
+    workAgentBrowserOpen.hidden = true;
+    return;
+  }
+  workAgentBrowserCompany.textContent = `${run.company} · ${run.role}`;
+  workAgentBrowserStatus.textContent = runStatusLabel(run);
+  workAgentBrowserStep.textContent = run.currentStep || run.reviewReason || 'Application prepared';
+  workAgentBrowserFrame.dataset.state = ['blocked', 'submission_unknown'].includes(run.status)
+    ? 'blocked'
+    : ['failed', 'cancelled'].includes(run.status) ? 'failed' : ['submitted'].includes(run.status) ? 'complete' : 'running';
+  workAgentBrowserOpen.hidden = !run.browserUrl;
+  if (run.browserUrl) workAgentBrowserOpen.href = run.browserUrl;
+  if (run.hasPreview) {
+    const previewUrl = `/api/work/runs/${run.id}/preview?v=${encodeURIComponent(run.updatedAt || Date.now())}`;
+    if (workAgentBrowserPreview.getAttribute('src') !== previewUrl) workAgentBrowserPreview.src = previewUrl;
+    workAgentBrowserPreview.hidden = false;
+    workAgentBrowserEmpty.hidden = true;
+  } else {
+    workAgentBrowserPreview.hidden = true;
+    workAgentBrowserPreview.removeAttribute('src');
+    workAgentBrowserEmpty.hidden = false;
+    workAgentBrowserEmpty.querySelector('strong').textContent = ['discovering', 'tailoring', 'ready', 'running', 'submitting'].includes(run.status)
+      ? 'Browser preview is starting'
+      : 'No browser preview saved';
+    workAgentBrowserEmpty.querySelector('span').textContent = run.reviewReason || 'Resume this application to capture the employer page.';
+  }
+}
+
+function renderWorkAgentTerminal() {
+  const run = currentWorkAgentRun();
+  workAgentTerminalStatus.textContent = run
+    ? `${run.company} · ${run.cliStatus || "idle"}`
+    : "Idle";
+  const eventLines = (run?.events || []).map((event) => {
+    const time = event.at ? new Date(event.at).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' }) : '';
+    return `${time ? `[${time}] ` : ''}${event.detail || event.type}`;
+  });
+  const workerLines = String(run?.cliOutput || '').split('\n').filter(Boolean).slice(-80);
+  workAgentTerminalOutput.textContent = [...eventLines, ...workerLines].join('\n') || "No agent activity yet.";
+  workAgentTerminalOutput.scrollTop = workAgentTerminalOutput.scrollHeight;
+}
+
+// A blocked run is only recoverable if the questions it stopped on are answerable
+// right here, so each one becomes an input that resumes the run when saved.
+function workAgentQuestionForm(run) {
+  const form = document.createElement("form");
+  form.className = "work-agent-questions";
+  const intro = document.createElement("p");
+  intro.className = "work-agent-questions-intro";
+  intro.textContent = `Answer ${run.openQuestions.length === 1 ? 'this question' : `these ${run.openQuestions.length} questions`} to continue. General answers can be reused; legal and job-specific answers stay with this application.`;
+  const fields = run.openQuestions.map((question) => {
+    const label = document.createElement("label");
+    label.className = "work-agent-question";
+    const text = document.createElement("span");
+    text.textContent = question;
+    const input = document.createElement("input");
+    input.className = "ledger-input";
+    input.type = "text";
+    input.autocomplete = "off";
+    input.placeholder = "Your answer";
+    label.append(text, input);
+    return { question, label, input };
+  });
+  const actions = document.createElement("div");
+  actions.className = "work-agent-questions-actions";
+  const status = document.createElement("small");
+  status.setAttribute("aria-live", "polite");
+  const save = document.createElement("button");
+  save.className = "add-button save-budget";
+  save.type = "submit";
+  save.textContent = "Save answers & resume";
+  actions.append(status, save);
+  form.append(intro, ...fields.map((field) => field.label), actions);
+  form.addEventListener("submit", async (event) => {
+    event.preventDefault();
+    const answers = fields
+      .map((field) => ({ question: field.question, answer: field.input.value.trim() }))
+      .filter((item) => item.answer);
+    if (!answers.length) {
+      status.textContent = "Answer at least one question.";
+      return;
+    }
+    save.disabled = true;
+    status.textContent = "Saving…";
+    try {
+      const result = await api(`/api/work/runs/${run.id}/answers`, {
+        method: "POST",
+        body: JSON.stringify({ answers })
+      });
+      workAgentData.runs = result.runs || workAgentData.runs;
+      if (result.applications) financeData.workApplications = result.applications;
+      renderWorkAgentRuns();
+      renderWork();
+      if (result.resumed) startWorkAgentPolling();
+    } catch (error) {
+      save.disabled = false;
+      status.textContent = error.message || "The answers could not be saved.";
+    }
+  });
+  return form;
+}
+
+function renderWorkAgentRuns() {
+  const runs = workAgentData.runs || [];
+  const memoryCount = (workAgentData.answerMemory || []).length;
+  workAgentRunCount.textContent = memoryCount
+    ? `${runs.length} run${runs.length === 1 ? "" : "s"} · ${memoryCount} stored answer${memoryCount === 1 ? "" : "s"}`
+    : `${runs.length} run${runs.length === 1 ? "" : "s"}`;
+  if (!runs.length) {
+    const empty = document.createElement("div");
+    empty.className = "work-agent-empty";
+    empty.innerHTML = "<strong>No runs yet</strong><span>Choose Apply with agent from an internship card.</span>";
+    workAgentRunList.replaceChildren(empty);
+    renderWorkAgentBrowser();
+    renderWorkAgentTerminal();
+    return;
+  }
+  const currentRun = currentWorkAgentRun();
+  workAgentRunList.replaceChildren(...runs.map((run) => {
+    const card = document.createElement("article");
+    card.className = `work-agent-run${run.id === currentRun?.id ? ' is-current' : ''}`;
+    card.tabIndex = 0;
+    card.setAttribute('aria-label', `Show ${run.company} ${run.role} application`);
+    const selectRun = () => {
+      selectedWorkAgentRunId = run.id;
+      renderWorkAgentRuns();
+    };
+    card.addEventListener('click', (event) => { if (!event.target.closest('button, a, input, select, textarea')) selectRun(); });
+    card.addEventListener('keydown', (event) => { if (event.key === 'Enter' || event.key === ' ') { event.preventDefault(); selectRun(); } });
+    const top = document.createElement("div");
+    top.className = "work-agent-run-top";
+    const copy = document.createElement("div");
+    const company = document.createElement("strong");
+    company.textContent = run.company;
+    const role = document.createElement("span");
+    role.textContent = run.role;
+    copy.append(company, role);
+    const badge = document.createElement("span");
+    badge.className = `work-agent-run-badge is-${run.status}`;
+    badge.textContent = runStatusLabel(run);
+    top.append(copy, badge);
+    const step = document.createElement("p");
+    step.textContent = run.currentStep || "Prepared";
+    const reason = document.createElement("small");
+    reason.textContent = run.reviewReason || "";
+    const actions = document.createElement("div");
+    actions.className = "work-agent-run-actions";
+    if (run.resumeVersionId) {
+      const resume = document.createElement("a");
+      resume.className = "add-button";
+      resume.href = `/api/work/resume-versions/${run.resumeVersionId}/tex`;
+      resume.download = "";
+      resume.textContent = `Download resume v${run.resumeVersionId}`;
+      actions.append(resume);
+      if (run.hasPdf) {
+        const pdf = document.createElement('a');
+        pdf.className = 'add-button'; pdf.textContent = 'View PDF'; pdf.target = '_blank';
+        pdf.href = `/api/work/resume-versions/${run.resumeVersionId}/pdf`; actions.append(pdf);
+      }
+    }
+    if (['blocked','ready'].includes(run.status) && !(run.openQuestions || []).length) {
+      const resume = document.createElement('button'); resume.className = 'add-button';
+      resume.textContent = run.tailoringStatus !== 'tailored' ? 'Retry discovery' : run.hasPdf ? 'Resume application' : 'Compile PDF & resume';
+      resume.addEventListener('click', async () => {
+        resume.disabled = true;
+        try {
+          const result = await api(`/api/work/runs/${run.id}/resume-browser`, { method: 'POST' });
+          workAgentData.runs = result.runs; renderWorkAgentRuns(); startWorkAgentPolling();
+        } catch (error) { reason.textContent = error.message; resume.disabled = false; }
+      }); actions.append(resume);
+    }
+    if (run.status === "review" && run.tailoringStatus === "tailored") {
+      const approve = document.createElement("button");
+      approve.className = "add-button save-budget";
+      approve.type = "button";
+      approve.textContent = "Approve for browser agent";
+      approve.addEventListener("click", async () => {
+        approve.disabled = true;
+        const result = await api(`/api/work/runs/${run.id}/approve`, { method: "POST" });
+        workAgentData.runs = result.runs || [];
+        financeData.workApplications = result.applications || financeData.workApplications;
+        renderWorkAgentRuns();
+        renderWork();
+      });
+      actions.append(approve);
+    }
+    if (run.status === "awaiting_submission") {
+      const submit = document.createElement("button");
+      submit.className = "add-button save-budget work-agent-submit";
+      submit.type = "button";
+      submit.textContent = "Approve & submit application";
+      submit.addEventListener("click", async () => {
+        if (!window.confirm(`Submit the ${run.role} application to ${run.company}? This cannot be undone.`)) return;
+        submit.disabled = true;
+        submit.textContent = "Submitting…";
+        try {
+          const result = await api(`/api/work/runs/${run.id}/submit`, { method: "POST" });
+          workAgentData.runs = result.runs || workAgentData.runs;
+          financeData.workApplications = result.applications || financeData.workApplications;
+          renderWorkAgentRuns();
+          renderWork();
+          startWorkAgentPolling();
+        } catch (error) {
+          submit.disabled = false;
+          submit.textContent = "Approve & submit application";
+          reason.textContent = error.message || "The submission could not start.";
+        }
+      });
+      actions.append(submit);
+    }
+    if (["failed", "blocked", "interrupted"].includes(run.cliStatus) && run.tailoringStatus !== "tailored") {
+      const retry = document.createElement("button");
+      retry.className = "add-button";
+      retry.type = "button";
+      retry.textContent = "Retry Codex CLI";
+      retry.addEventListener("click", async () => {
+        retry.disabled = true;
+        const result = await api(`/api/work/runs/${run.id}/start-cli`, { method: "POST" });
+        workAgentData.runs = result.runs || [];
+        renderWorkAgentRuns();
+      });
+      actions.append(retry);
+    }
+    if (['blocked','failed','review'].includes(run.status)) {
+      const dismiss = document.createElement('button'); dismiss.className = 'add-button'; dismiss.textContent = 'Dismiss run';
+      dismiss.addEventListener('click', async () => {
+        dismiss.disabled = true;
+        try { const result = await api(`/api/work/runs/${run.id}/cancel`, { method: 'POST' }); workAgentData.runs = result.runs; renderWorkAgentRuns(); }
+        catch (error) { reason.textContent = error.message; dismiss.disabled = false; }
+      }); actions.append(dismiss);
+    }
+    card.append(top, step, reason, actions);
+    if ((run.openQuestions || []).length) card.append(workAgentQuestionForm(run));
+    return card;
+  }));
+  renderWorkAgentBrowser();
+  renderWorkAgentTerminal();
+}
+
+async function pollWorkAgent() {
+  if (!workAgentDialog.open) return;
+  const latest = await api("/api/work/agent").catch(() => null);
+  if (!latest) return;
+  workAgentData = latest;
+  renderWorkAutopilot();
+  renderWorkAgentTranscript();
+  renderWorkAgentAccounts();
+  // Re-rendering mid-render would discard an answer the user is still typing.
+  if (!workAgentRunList.contains(document.activeElement)) renderWorkAgentRuns();
+  if (!['active','cooldown'].includes(latest.autopilot?.status) && !(latest.runs || []).some((run) => ['discovering','tailoring','ready','running','submitting'].includes(run.status))) {
+    clearInterval(workAgentPollTimer);
+    workAgentPollTimer = null;
+  }
+}
+
+function startWorkAgentPolling() {
+  if (workAgentPollTimer) clearInterval(workAgentPollTimer);
+  workAgentPollTimer = setInterval(pollWorkAgent, 1200);
+}
+
+async function loadWorkAgent() {
+  workAgentData = await api("/api/work/agent");
+  workAgentLoaded = true;
+  populateWorkAgentForm();
+  renderWorkAgentRuns();
+}
+
+async function openWorkPrepare(internship) {
+  if (!workAgentLoaded) await loadWorkAgent();
+  if (!(workAgentData.templates || []).length) {
+    internshipQueueDialog.close();
+    workAgentDialog.showModal();
+    workAgentStatus.textContent = "Paste and save your LaTeX resume before preparing an application.";
+    workAgentForm.elements.latex.focus();
+    return;
+  }
+  preparingInternshipSourceKey = internship.sourceKey;
+  const template = (workAgentData.templates || []).find((item) => item.isDefault) || workAgentData.templates?.[0];
+  const result = await api(`/api/work/internships/${preparingInternshipSourceKey}/prepare`, {
+    method: "POST",
+    body: JSON.stringify({ templateId: template?.id, autoDiscover: true })
+  });
+  financeData.workApplications = result.applications || financeData.workApplications;
+  workAgentData.runs = result.runs || [];
+  workInternshipCounts = { ...workInternshipCounts, ...(result.counts || {}) };
+  renderWork();
+  renderWorkAgentRuns();
+  updateInternshipNotification();
+  internshipQueueDialog.close();
+  workAgentDialog.showModal();
+  workAgentStatus.textContent = "Opening the employer site and extracting the job description automatically.";
+  startWorkAgentPolling();
 }
 
 function groupedLedgerTotals(rows, fallbackCategory) {
@@ -3378,8 +4140,32 @@ function createClass(name = "New Class", material = null) {
   return {
     id: `${Date.now()}-${Math.random().toString(16).slice(2)}`,
     name,
+    icon: "book",
     material: material || defaultClassMaterial(name)
   };
+}
+
+function classIcon(name) {
+  const icon = classIconLibrary[name] || classIconLibrary.book;
+  const span = document.createElement("span");
+  span.className = "class-tab-icon";
+  span.setAttribute("aria-hidden", "true");
+  span.innerHTML = `<svg viewBox="0 0 24 24">${icon.paths.join("")}</svg>`;
+  return span;
+}
+
+function classIconSelect(classItem) {
+  const select = document.createElement("select");
+  select.className = "ledger-select class-icon-select";
+  select.setAttribute("aria-label", `Icon for ${classItem.name}`);
+  for (const [value, icon] of Object.entries(classIconLibrary)) {
+    const option = document.createElement("option");
+    option.value = value;
+    option.textContent = icon.label;
+    option.selected = value === (classItem.icon || "book");
+    select.append(option);
+  }
+  return select;
 }
 
 function loadClassState() {
@@ -3593,7 +4379,11 @@ function ClassHeader(classItem, material) {
       const button = document.createElement("button");
       button.className = `class-tab${classItem.id === classState.activeClassId ? " is-active" : ""}`;
       button.type = "button";
-      button.textContent = classItem.name;
+      button.setAttribute("aria-pressed", String(classItem.id === classState.activeClassId));
+      const name = document.createElement("span");
+      name.className = "class-tab-name";
+      name.textContent = classItem.name;
+      button.append(classIcon(classItem.icon), name);
       button.addEventListener("click", () => {
         classState.activeClassId = classItem.id;
         resetClassQuiz(materialForClass(classItem));
@@ -3953,6 +4743,7 @@ function ClassSettingsModal() {
       const input = document.createElement("input");
       input.className = "ledger-input";
       input.value = classItem.name;
+      const iconSelect = classIconSelect(classItem);
       const actions = document.createElement("div");
       actions.className = "class-management-actions";
       const saveButton = document.createElement("button");
@@ -3966,6 +4757,7 @@ function ClassSettingsModal() {
         }
         classItem.material = materialForClass(classItem);
         classItem.name = nextName;
+        classItem.icon = iconSelect.value;
         classItem.material.className = nextName;
         saveClassState();
         renderClassPage();
@@ -3990,7 +4782,7 @@ function ClassSettingsModal() {
         ClassSettingsModal();
       });
       actions.append(saveButton, deleteButton);
-      row.append(input, actions);
+      row.append(input, iconSelect, actions);
       return row;
     })
   );
@@ -4632,7 +5424,9 @@ function render(data) {
   renderBudgetBuilder();
   renderDebt();
   renderAssets();
-  renderWork();
+  if (!workTableIsEditing()) {
+    renderWork();
+  }
   renderAccounting(data);
   if (financeSankeyDialog?.open) {
     renderFinanceSankey();
@@ -5002,6 +5796,10 @@ function financeLedgerIsEditing() {
   return Boolean(document.activeElement?.closest('[data-page="finance"] [data-ledger-list]'));
 }
 
+function workTableIsEditing() {
+  return Boolean(document.activeElement?.closest('[data-page="work"] [data-work-list]'));
+}
+
 for (const button of document.querySelectorAll("[data-add-ledger]")) {
   button.addEventListener("click", async () => {
     const ledger = button.dataset.addLedger;
@@ -5064,21 +5862,9 @@ function showPage(page) {
 }
 
 function pageFromHash() {
-  return location.hash === "#budget"
-    ? "budget"
-    : location.hash === "#budget-builder"
-      ? "budget-builder"
-      : location.hash === "#debt"
-        ? "debt"
-        : location.hash === "#assets"
-          ? "assets"
-          : location.hash === "#work"
-            ? "work"
-            : location.hash === "#class"
-              ? "class"
-              : location.hash === "#accounting"
-                ? "accounting"
-                : "finance";
+  const page = location.hash.slice(1);
+  if (page === "class" && !document.querySelector('[data-page-link="class"]')) return "classes";
+  return Array.from(pageViews).some((view) => view.dataset.page === page) ? page : "finance";
 }
 
 for (const link of pageLinks) {
@@ -5119,6 +5905,7 @@ classElements.addForm.addEventListener("submit", (event) => {
     return;
   }
   const classItem = createClass(name);
+  classItem.icon = String(formData.get("icon") || "book");
   classState.classes.push(classItem);
   classState.activeClassId = classItem.id;
   classElements.addForm.reset();
@@ -5249,8 +6036,13 @@ classElements.sectionForm.addEventListener("submit", (event) => {
 });
 
 document.querySelector("[data-add-work-application]").addEventListener("click", async () => {
-  await api("/api/work/applications", { method: "POST" });
-  renderCurrent();
+  const result = await api("/api/work/applications", { method: "POST" });
+  financeData.workApplications = result.applications || financeData.workApplications;
+  financeData.workStatuses = result.statuses || financeData.workStatuses;
+  workQuery = "";
+  workSearch.value = "";
+  renderWork();
+  workList.querySelector("tr:first-child .company input")?.focus();
 });
 
 workSearch.addEventListener("input", () => {
@@ -5259,12 +6051,215 @@ workSearch.addEventListener("input", () => {
 });
 
 document.querySelector("[data-open-work-sankey]").addEventListener("click", () => {
-  renderWorkSankey();
   workSankeyDialog.showModal();
+  requestAnimationFrame(() => renderWorkSankey());
 });
 
 document.querySelector("[data-close-work-sankey]").addEventListener("click", () => {
   workSankeyDialog.close();
+});
+
+document.querySelector("[data-open-internship-queue]").addEventListener("click", () => {
+  workInternshipIndex = 0;
+  renderInternshipQueue();
+  internshipQueueDialog.showModal();
+  if (!workInternshipsLoaded) {
+    loadWorkInternships();
+  }
+});
+
+document.querySelector("[data-close-internship-queue]").addEventListener("click", () => {
+  internshipQueueDialog.close();
+});
+
+for (const button of internshipFilterButtons) {
+  button.addEventListener("click", () => {
+    workInternshipFilter = button.dataset.internshipFilter === "recent" ? "recent" : "all";
+    workInternshipIndex = 0;
+    for (const option of internshipFilterButtons) {
+      const active = option.dataset.internshipFilter === workInternshipFilter;
+      option.classList.toggle("is-active", active);
+      option.setAttribute("aria-pressed", String(active));
+    }
+    renderInternshipQueue();
+  });
+}
+
+document.querySelector("[data-open-work-agent]").addEventListener("click", async () => {
+  workAgentDialog.showModal();
+  workAgentStatus.textContent = "Loading…";
+  try {
+    await loadWorkAgent();
+    if ((workAgentData.runs || []).some((run) => ['discovering','tailoring','ready','running','submitting'].includes(run.status))) startWorkAgentPolling();
+    workAgentStatus.textContent = "";
+  } catch (error) {
+    workAgentStatus.textContent = error.message || "Agent setup could not be loaded.";
+  }
+});
+
+document.querySelector("[data-close-work-agent]").addEventListener("click", () => {
+  workAgentDialog.close();
+  clearInterval(workAgentPollTimer);
+  workAgentPollTimer = null;
+});
+workAgentBrowserPreview.addEventListener('error', () => {
+  workAgentBrowserPreview.hidden = true;
+  workAgentBrowserEmpty.hidden = false;
+  workAgentBrowserEmpty.querySelector('strong').textContent = 'Preview temporarily unavailable';
+  workAgentBrowserEmpty.querySelector('span').textContent = 'The application can still continue in the dedicated browser.';
+});
+
+async function saveWorkAgentSetup(statusText = 'Agent settings saved.') {
+  const fields = workAgentForm.elements;
+  const profileResult = await api("/api/work/agent/profile", {
+    method: "PATCH",
+    body: JSON.stringify({
+      email: fields.email.value,
+      phone: fields.phone.value,
+      address: fields.address.value,
+      preferredName: fields.preferredName.value,
+      addressStreet1: fields.addressStreet1.value,
+      addressStreet2: fields.addressStreet2.value,
+      addressCity: fields.addressCity.value,
+      addressState: fields.addressState.value,
+      addressZip: fields.addressZip.value,
+      addressCountry: fields.addressCountry.value,
+      school: fields.school.value,
+      major: fields.major.value,
+      gpa: fields.gpa.value,
+      linkedin: fields.linkedin.value,
+      github: fields.github.value,
+      portfolio: fields.portfolio.value,
+      graduationDate: fields.graduationDate.value,
+      citizenship: fields.citizenship.value,
+      workAuthorization: fields.workAuthorization.value,
+      sponsorship: fields.sponsorship.value,
+      preferredLocations: fields.preferredLocations.value.split(/\n|,/).map((value) => value.trim()).filter(Boolean),
+      locationRule: fields.locationRule.value,
+      shortAnswerStyle: fields.shortAnswerStyle.value,
+      useChromePasswordManager: fields.useChromePasswordManager.checked,
+      finalSubmitRequiresApproval: !fields.automaticSubmission.checked,
+      certificationAuthorized: fields.certificationAuthorized.checked,
+      declineVoluntaryDemographics: fields.declineVoluntaryDemographics.checked
+    })
+  });
+  let templates = workAgentData.templates || [];
+  if (fields.latex.value.trim()) {
+    const templateResult = await api("/api/work/resume-templates", {
+      method: "POST",
+      body: JSON.stringify({ id: Number(workAgentForm.dataset.templateId || 0), name: fields.templateName.value, latex: fields.latex.value })
+    });
+    templates = templateResult.templates || templates;
+  }
+  workAgentData = { ...workAgentData, profile: profileResult.profile, templates };
+  workAgentData = await api('/api/work/agent');
+  populateWorkAgentForm();
+  renderWorkAgentRuns();
+  workAgentStatus.textContent = statusText;
+}
+
+async function startWorkAutopilot(targetCount, { saveSetup = false } = {}) {
+  if (!window.confirm(`Continue until ${targetCount} employer-confirmed submissions are recorded or the saved queue is exhausted? Eligible applications will be submitted externally without another approval.`)) return;
+  startWorkAutopilotButton.disabled = true;
+  workAgentAutopilotStatus.textContent = 'Saving settings and starting autopilot…';
+  try {
+    if (saveSetup) await saveWorkAgentSetup('Settings saved for this autopilot run.');
+    const result = await api('/api/work/agent/autopilot/start', { method: 'POST', body: JSON.stringify({ targetCount }) });
+    workAgentData.autopilot = result.autopilot;
+    renderWorkAutopilot();
+    startWorkAgentPolling();
+    if (!workAgentDialog.open) workAgentDialog.showModal();
+  } catch (error) {
+    workAgentAutopilotStatus.textContent = error.message || 'Autopilot could not start.';
+    renderWorkAutopilot();
+    if (!workAgentDialog.open) workAgentDialog.showModal();
+  }
+}
+
+startWorkAutopilotButton.addEventListener('click', async () => {
+  const targetCount = Math.max(1, Math.min(1000, Number(workAgentForm.elements.autopilotTarget.value) || 1000));
+  await startWorkAutopilot(targetCount, { saveSetup: true });
+});
+
+quickStartWorkAutopilotButton.addEventListener('click', async () => {
+  try {
+    await loadWorkAgent();
+    if (!workAgentData.autopilot?.ready || ['active', 'cooldown'].includes(workAgentData.autopilot?.status)) {
+      if (!workAgentDialog.open) workAgentDialog.showModal();
+      renderWorkAutopilot();
+      workAgentAutopilotStatus.textContent = ['active', 'cooldown'].includes(workAgentData.autopilot?.status)
+        ? 'Autopilot is already running.'
+        : `Complete setup first: ${(workAgentData.autopilot?.missing || []).join(', ')}.`;
+      return;
+    }
+    const targetCount = Math.max(1, Math.min(1000, Number(quickWorkAutopilotTarget.value) || 1000));
+    quickWorkAutopilotTarget.value = String(targetCount);
+    await startWorkAutopilot(targetCount);
+  } catch (error) {
+    if (!workAgentDialog.open) workAgentDialog.showModal();
+    workAgentAutopilotStatus.textContent = error.message || 'Autopilot could not start.';
+  }
+});
+async function pauseWorkAutopilot() {
+  pauseWorkAutopilotButton.disabled = true;
+  if (quickPauseWorkAutopilotButton) quickPauseWorkAutopilotButton.disabled = true;
+  try {
+    const result = await api('/api/work/agent/autopilot/pause', { method: 'POST', body: '{}' });
+    workAgentData.autopilot = result.autopilot;
+    renderWorkAutopilot();
+  } catch (error) {
+    workAgentAutopilotStatus.textContent = error.message || 'Autopilot could not be paused.';
+    pauseWorkAutopilotButton.disabled = false;
+    if (quickPauseWorkAutopilotButton) quickPauseWorkAutopilotButton.disabled = false;
+  }
+}
+
+pauseWorkAutopilotButton.addEventListener('click', pauseWorkAutopilot);
+quickPauseWorkAutopilotButton.addEventListener('click', pauseWorkAutopilot);
+uploadWorkTranscriptButton.addEventListener('click', async () => {
+  const file = workAgentForm.elements.transcriptFile.files?.[0];
+  if (!file) { workAgentTranscriptState.textContent = 'Choose a PDF first'; return; }
+  if (file.type && file.type !== 'application/pdf') { workAgentTranscriptState.textContent = 'PDF required'; return; }
+  uploadWorkTranscriptButton.disabled = true;
+  workAgentTranscriptState.textContent = 'Saving…';
+  try {
+    const response = await fetch('/api/work/agent/transcript', { method: 'POST', headers: { 'content-type': 'application/pdf' }, body: file });
+    const result = await response.json();
+    if (!response.ok) throw new Error(result.error || `Request failed: ${response.status}`);
+    workAgentData.transcript = result.transcript;
+    workAgentForm.elements.transcriptFile.value = '';
+    renderWorkAgentTranscript();
+  } catch (error) {
+    workAgentTranscriptState.textContent = error.message || 'Transcript could not be saved.';
+  } finally { uploadWorkTranscriptButton.disabled = false; }
+});
+workAgentForm.addEventListener("submit", async (event) => {
+  event.preventDefault();
+  const saveButton = workAgentForm.querySelector('[type="submit"]');
+  saveButton.disabled = true;
+  workAgentStatus.textContent = "Saving…";
+  try {
+    await saveWorkAgentSetup();
+  } catch (error) {
+    workAgentStatus.textContent = error.message || "Agent setup could not be saved.";
+  } finally {
+    saveButton.disabled = false;
+  }
+});
+
+document.querySelector("[data-internship-previous]").addEventListener("click", () => {
+  if (visibleWorkInternships().length) {
+    workInternshipIndex = Math.max(0, workInternshipIndex - 1);
+    renderInternshipQueue();
+  }
+});
+
+document.querySelector("[data-internship-next]").addEventListener("click", () => {
+  const internships = visibleWorkInternships();
+  if (internships.length) {
+    workInternshipIndex = Math.min(internships.length - 1, workInternshipIndex + 1);
+    renderInternshipQueue();
+  }
 });
 
 document.querySelector("[data-open-finance-sankey]").addEventListener("click", () => {
@@ -5952,3 +6947,4 @@ renderCurrent({
   refreshPlaidAccounts: true,
   refreshPlaidInvestments: true
 });
+loadWorkInternships();
