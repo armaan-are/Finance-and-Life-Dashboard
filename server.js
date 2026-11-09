@@ -253,6 +253,7 @@ function initDatabase() {
        deadline_date TEXT NOT NULL DEFAULT '',
        portal_url TEXT NOT NULL DEFAULT '',
        notes TEXT NOT NULL DEFAULT '',
+       process_json TEXT NOT NULL DEFAULT '[]',
        created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
        updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
      );
@@ -422,7 +423,8 @@ function initDatabase() {
     "ALTER TABLE work_applications ADD COLUMN notes TEXT NOT NULL DEFAULT '';",
     "ALTER TABLE work_applications ADD COLUMN updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP;",
     "ALTER TABLE work_applications ADD COLUMN resume_version_id INTEGER;",
-    "ALTER TABLE work_applications ADD COLUMN automation_status TEXT NOT NULL DEFAULT '';"
+    "ALTER TABLE work_applications ADD COLUMN automation_status TEXT NOT NULL DEFAULT '';",
+    "ALTER TABLE work_applications ADD COLUMN process_json TEXT NOT NULL DEFAULT '[]';"
   ]) {
     try {
       execFileSync("sqlite3", [dbPath, statement], { stdio: "ignore" });
@@ -1930,6 +1932,33 @@ function workStatus(value) {
   return workStatuses.includes(value) ? value : "Saved";
 }
 
+function defaultWorkProcess(status) {
+  const normalizedStatus = workStatus(status);
+  if (normalizedStatus === "Saved") return ["Saved"];
+  if (normalizedStatus === "Applied") return ["Applied"];
+  if (normalizedStatus === "Screen") return ["Applied", "Screen"];
+  if (normalizedStatus === "Interview") return ["Applied", "Screen", "Interview"];
+  if (normalizedStatus === "Offer") return ["Applied", "Screen", "Interview", "Offer"];
+  return ["Applied", normalizedStatus];
+}
+
+function normalizeWorkProcess(value, status = "Saved") {
+  let stages = value;
+  if (typeof stages === "string") {
+    try {
+      stages = JSON.parse(stages);
+    } catch {
+      stages = [];
+    }
+  }
+  if (!Array.isArray(stages)) stages = [];
+  const normalized = stages
+    .map((stage) => String(stage || "").trim().replace(/\s+/g, " ").slice(0, 80))
+    .filter(Boolean)
+    .slice(0, 20);
+  return normalized.length ? normalized : defaultWorkProcess(status);
+}
+
 function listWorkApplications() {
   const applicationsOutput = runSql(
     `SELECT a.id,
@@ -1940,6 +1969,7 @@ function listWorkApplications() {
             a.deadline_date AS deadlineDate,
             a.portal_url AS portalUrl,
             a.notes,
+            a.process_json AS processJson,
             a.resume_version_id AS resumeVersionId,
             a.automation_status AS automationStatus,
             a.created_at AS createdAt,
@@ -1985,10 +2015,14 @@ function listWorkApplications() {
   const applications = applicationsOutput ? JSON.parse(applicationsOutput) : [];
   const history = historyOutput ? JSON.parse(historyOutput) : [];
 
-  return applications.map((application) => ({
-    ...application,
-    history: history.filter((entry) => entry.applicationId === application.id)
-  }));
+  return applications.map((application) => {
+    const { processJson, ...fields } = application;
+    return {
+      ...fields,
+      process: normalizeWorkProcess(processJson, application.status),
+      history: history.filter((entry) => entry.applicationId === application.id)
+    };
+  });
 }
 
 function insertWorkStatusHistory(applicationId, status, note = "") {
@@ -3592,7 +3626,7 @@ async function handleApi(request, response) {
     const body = await readBody(request);
     const status = workStatus(body.status || "Saved");
     runSql(
-      `INSERT INTO work_applications (company, role, status, applied_date, deadline_date, portal_url, notes)
+      `INSERT INTO work_applications (company, role, status, applied_date, deadline_date, portal_url, notes, process_json)
        VALUES (
          ${sqlString(body.company || "")},
          ${sqlString(body.role || "")},
@@ -3600,7 +3634,8 @@ async function handleApi(request, response) {
          ${sqlString(normalizeDate(body.appliedDate || ""))},
          ${sqlString(normalizeDate(body.deadlineDate || ""))},
          ${sqlString(body.portalUrl || "")},
-         ${sqlString(body.notes || "")}
+         ${sqlString(body.notes || "")},
+         ${sqlString(JSON.stringify(normalizeWorkProcess(body.process, status)))}
        );`
     );
     const applicationId = Number(runSql("SELECT id FROM work_applications ORDER BY id DESC LIMIT 1;").trim());
@@ -3651,6 +3686,13 @@ async function handleApi(request, response) {
     }
     if (Object.hasOwn(body, "notes")) {
       updates.push(`notes = ${sqlString(body.notes)}`);
+    }
+    if (Object.hasOwn(body, "process")) {
+      if (!Array.isArray(body.process)) {
+        sendJson(response, 400, { error: "Process must be an ordered list of stages." });
+        return true;
+      }
+      updates.push(`process_json = ${sqlString(JSON.stringify(normalizeWorkProcess(body.process, existing.status)))}`);
     }
 
     if (!updates.length) {

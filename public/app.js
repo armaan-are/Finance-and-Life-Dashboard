@@ -160,6 +160,15 @@ const sankeyTransactionsSummary = document.querySelector("[data-sankey-transacti
 const sankeyTransactionsList = document.querySelector("[data-sankey-transactions-list]");
 const workSankeyDialog = document.querySelector("[data-work-sankey-dialog]");
 const workSankeyChart = document.querySelector("[data-work-sankey-chart]");
+const workSankeyJobsDialog = document.querySelector("[data-work-sankey-jobs-dialog]");
+const workSankeyJobsTitle = document.querySelector("[data-work-sankey-jobs-title]");
+const workSankeyJobsSummary = document.querySelector("[data-work-sankey-jobs-summary]");
+const workSankeyJobsList = document.querySelector("[data-work-sankey-jobs-list]");
+const workProcessDialog = document.querySelector("[data-work-process-dialog]");
+const workProcessForm = document.querySelector("[data-work-process-form]");
+const workProcessTitle = document.querySelector("[data-work-process-title]");
+const workProcessList = document.querySelector("[data-work-process-list]");
+const workProcessStatus = document.querySelector("[data-work-process-status]");
 const internshipQueueDialog = document.querySelector("[data-internship-queue-dialog]");
 const internshipQueueCard = document.querySelector("[data-internship-queue-card]");
 const internshipQueueSummary = document.querySelector("[data-internship-queue-summary]");
@@ -169,6 +178,10 @@ const internshipSourceStatus = document.querySelector("[data-internship-source-s
 const internshipPreviousButton = document.querySelector("[data-internship-previous]");
 const internshipNextButton = document.querySelector("[data-internship-next]");
 const internshipFilterButtons = [...document.querySelectorAll("[data-internship-filter]")];
+const internshipViewButtons = [...document.querySelectorAll("[data-internship-view]")];
+const internshipPanels = [...document.querySelectorAll("[data-internship-panel]")];
+const internshipExternalForm = document.querySelector("[data-internship-external-form]");
+const internshipExternalStatus = document.querySelector("[data-internship-external-status]");
 const workAgentDialog = document.querySelector("[data-work-agent-dialog]");
 const workAgentForm = document.querySelector("[data-work-agent-form]");
 const workAgentStatus = document.querySelector("[data-work-agent-status]");
@@ -297,6 +310,8 @@ let plaidAccountsStatus = "";
 let plaidScriptPromise = null;
 let categoryLedger = "spending";
 let workQuery = "";
+let editingWorkProcessId = 0;
+let editingWorkProcessStages = [];
 let workInternships = [];
 let workInternshipCounts = { queued: 0, pending: 0, willApply: 0, applied: 0, archived: 0 };
 let workInternshipIndex = 0;
@@ -1985,6 +2000,34 @@ function workStatusSelect(row) {
   return editor;
 }
 
+function defaultWorkProcess(status) {
+  if (status === "Saved") return ["Saved"];
+  if (status === "Applied") return ["Applied"];
+  if (status === "Screen") return ["Applied", "Screen"];
+  if (status === "Interview") return ["Applied", "Screen", "Interview"];
+  if (status === "Offer") return ["Applied", "Screen", "Interview", "Offer"];
+  return ["Applied", status || "Saved"];
+}
+
+function workProcessForRow(row) {
+  const stages = Array.isArray(row.process)
+    ? row.process.map((stage) => String(stage || "").trim()).filter(Boolean)
+    : [];
+  return stages.length ? stages : defaultWorkProcess(row.status);
+}
+
+function workProcessButton(row) {
+  const button = document.createElement("button");
+  const stages = workProcessForRow(row);
+  button.className = "add-button work-process-button";
+  button.type = "button";
+  button.textContent = `${stages.length} stage${stages.length === 1 ? "" : "s"}`;
+  button.title = stages.join(" → ");
+  button.setAttribute("aria-label", `Edit screening process for ${row.company || "application"}`);
+  button.addEventListener("click", () => openWorkProcessEditor(row));
+  return button;
+}
+
 function workCell(className, child) {
   const element = document.createElement("td");
   element.className = className;
@@ -2081,7 +2124,8 @@ function searchableWorkText(row) {
     row.portalUrl,
     row.resumeLabel,
     row.resumeStatus,
-    row.notes
+    row.notes,
+    ...(row.process || [])
   ].join(" ").toLowerCase();
 }
 
@@ -2117,7 +2161,7 @@ function renderWork() {
     const row = document.createElement("tr");
     const cell = document.createElement("td");
     cell.className = "work-empty";
-    cell.colSpan = 8;
+    cell.colSpan = 9;
     cell.textContent = workQuery ? "No applications match your search." : "No applications yet. Add one to start tracking it.";
     row.append(cell);
     workList.replaceChildren(row);
@@ -2130,6 +2174,7 @@ function renderWork() {
       element.append(workCell("company", workInput(row, "company", row.company)));
       element.append(workCell("role", workInput(row, "role", row.role)));
       element.append(workCell("status", workStatusSelect(row)));
+      element.append(workCell("process", workProcessButton(row)));
       element.append(workCell("date", workInput(row, "appliedDate", row.appliedDate)));
       element.append(workCell("date", workInput(row, "deadlineDate", row.deadlineDate)));
       element.append(workPortalCell(row));
@@ -2140,47 +2185,143 @@ function renderWork() {
   );
 }
 
-function workFlowLinks(rows) {
-  const links = new Map();
+function renderWorkProcessEditor() {
+  workProcessList.replaceChildren(
+    ...editingWorkProcessStages.map((stage, index) => {
+      const row = document.createElement("div");
+      row.className = "work-process-stage";
+      const number = document.createElement("span");
+      number.className = "work-process-stage-number";
+      number.textContent = String(index + 1);
+      const input = document.createElement("input");
+      input.className = "ledger-input";
+      input.type = "text";
+      input.maxLength = 80;
+      input.value = stage;
+      input.placeholder = "Recruiter screen, technical screen…";
+      input.setAttribute("aria-label", `Stage ${index + 1}`);
+      input.addEventListener("input", () => {
+        editingWorkProcessStages[index] = input.value;
+      });
+      const actions = document.createElement("div");
+      actions.className = "work-process-stage-actions";
+      const moveUp = document.createElement("button");
+      moveUp.className = "add-button";
+      moveUp.type = "button";
+      moveUp.textContent = "↑";
+      moveUp.disabled = index === 0;
+      moveUp.setAttribute("aria-label", `Move stage ${index + 1} up`);
+      moveUp.addEventListener("click", () => {
+        [editingWorkProcessStages[index - 1], editingWorkProcessStages[index]] = [editingWorkProcessStages[index], editingWorkProcessStages[index - 1]];
+        renderWorkProcessEditor();
+      });
+      const moveDown = document.createElement("button");
+      moveDown.className = "add-button";
+      moveDown.type = "button";
+      moveDown.textContent = "↓";
+      moveDown.disabled = index === editingWorkProcessStages.length - 1;
+      moveDown.setAttribute("aria-label", `Move stage ${index + 1} down`);
+      moveDown.addEventListener("click", () => {
+        [editingWorkProcessStages[index], editingWorkProcessStages[index + 1]] = [editingWorkProcessStages[index + 1], editingWorkProcessStages[index]];
+        renderWorkProcessEditor();
+      });
+      const remove = document.createElement("button");
+      remove.className = "delete-row";
+      remove.type = "button";
+      remove.textContent = "×";
+      remove.disabled = editingWorkProcessStages.length === 1;
+      remove.setAttribute("aria-label", `Remove stage ${index + 1}`);
+      remove.addEventListener("click", () => {
+        editingWorkProcessStages.splice(index, 1);
+        renderWorkProcessEditor();
+      });
+      actions.append(moveUp, moveDown, remove);
+      row.append(number, input, actions);
+      return row;
+    })
+  );
+}
+
+function openWorkProcessEditor(row) {
+  editingWorkProcessId = row.id;
+  editingWorkProcessStages = [...workProcessForRow(row)];
+  workProcessTitle.textContent = row.company ? `${row.company} screening process` : "Screening process";
+  workProcessStatus.textContent = "";
+  renderWorkProcessEditor();
+  workProcessDialog.showModal();
+}
+
+function workSankeyModel(rows) {
+  const nodeMap = new Map([["applications", { id: "applications", name: "Applications", kind: "pool", jobIds: new Set() }]]);
+  const linkMap = new Map();
+  const endings = [];
+  const stagesWithNextStep = new Set();
+  let maxDepth = 0;
   for (const row of rows) {
-    const history = [...(row.history || [])].sort((a, b) => a.id - b.id);
-    const statuses = history.map((entry) => entry.status).filter(Boolean);
-    if (!statuses.length && row.status) {
-      statuses.push(row.status);
-    }
-    for (let index = 0; index < statuses.length - 1; index += 1) {
-      const source = statuses[index];
-      const target = statuses[index + 1];
-      if (source === target) {
-        continue;
-      }
+    const stages = workProcessForRow(row);
+    const visited = new Set();
+    let source = "applications";
+    nodeMap.get(source).jobIds.add(row.id);
+    for (const stage of stages) {
+      const target = `stage:${stage.replace(/\s+/g, " ").toLocaleLowerCase()}`;
+      // One application can visit a named stage only once in this flow.
+      if (visited.has(target)) continue;
+      visited.add(target);
+      if (!nodeMap.has(target)) nodeMap.set(target, { id: target, name: stage, kind: "stage", jobIds: new Set() });
+      nodeMap.get(target).jobIds.add(row.id);
       const key = `${source}->${target}`;
-      links.set(key, {
-        source,
-        target,
-        count: (links.get(key)?.count || 0) + 1
-      });
+      if (!linkMap.has(key)) linkMap.set(key, { source, target, jobIds: new Set() });
+      linkMap.get(key).jobIds.add(row.id);
+      if (source !== "applications") stagesWithNextStep.add(source);
+      source = target;
     }
-    if (statuses.length === 1) {
-      const key = `Start->${statuses[0]}`;
-      links.set(key, {
-        source: "Start",
-        target: statuses[0],
-        count: (links.get(key)?.count || 0) + 1
-      });
-    }
+    endings.push({ row, source, depth: visited.size });
+    maxDepth = Math.max(maxDepth, visited.size);
   }
-  return [...links.values()];
+  for (const { row, source, depth } of endings) {
+    if (!stagesWithNextStep.has(source) || ["Saved", "Offer", "Rejected", "Withdrawn"].includes(row.status)) continue;
+    const target = `no-response:${source}`;
+    if (!nodeMap.has(target)) nodeMap.set(target, { id: target, name: "No response", kind: "inferred", jobIds: new Set() });
+    nodeMap.get(target).jobIds.add(row.id);
+    const key = `${source}->${target}`;
+    if (!linkMap.has(key)) linkMap.set(key, { source, target, jobIds: new Set() });
+    linkMap.get(key).jobIds.add(row.id);
+    maxDepth = Math.max(maxDepth, depth + 1);
+  }
+  return {
+    nodes: [...nodeMap.values()].map((node) => ({ ...node, jobIds: [...node.jobIds] })),
+    links: [...linkMap.values()].map((link) => ({ ...link, value: link.jobIds.size, jobIds: [...link.jobIds] })),
+    maxDepth
+  };
+}
+
+function openWorkSankeyJobs(title, jobIds) {
+  const ids = new Set(jobIds);
+  const rows = (financeData.workApplications || []).filter((row) => ids.has(row.id));
+  workSankeyJobsTitle.textContent = title;
+  workSankeyJobsSummary.textContent = `${rows.length} application${rows.length === 1 ? "" : "s"}`;
+  workSankeyJobsList.replaceChildren(...rows.map((row) => {
+    const item = document.createElement("div");
+    item.className = "sankey-transaction-row work-sankey-job-row";
+    const company = document.createElement("span");
+    const role = document.createElement("strong");
+    const details = document.createElement("small");
+    company.textContent = row.company || "Unknown company";
+    role.textContent = row.role || "Role not specified";
+    details.textContent = `${row.status || "Saved"} · ${workProcessForRow(row).join(" → ")}`;
+    item.append(company, role, details);
+    return item;
+  }));
+  workSankeyJobsDialog.showModal();
 }
 
 function renderWorkSankey() {
   const rows = financeData.workApplications || [];
-  const links = workFlowLinks(rows);
-  if (!links.length) {
-    workSankeyChart.replaceChildren();
+  workSankeyChart.replaceChildren();
+  if (!rows.length) {
     const empty = document.createElement("div");
     empty.className = "builder-empty";
-    empty.textContent = "Add applications and change statuses to build a flow.";
+    empty.textContent = "Add applications and screening rounds to build a flow.";
     workSankeyChart.append(empty);
     return;
   }
@@ -2189,63 +2330,80 @@ function renderWorkSankey() {
     workSankeyChart.textContent = "Sankey library did not load.";
     return;
   }
-  const statusCounts = new Map();
-  for (const row of rows) {
-    const status = workStatuses().includes(row.status) ? row.status : "Saved";
-    statusCounts.set(status, (statusCounts.get(status) || 0) + 1);
-  }
-  const activeStatuses = workStatuses().filter((status) => statusCounts.has(status));
-  const model = {
-    nodes: [
-      { id: "applications", name: "Applications", kind: "pool", value: rows.length },
-      ...activeStatuses.map((status) => ({ id: `status:${status}`, name: status, kind: "status", value: statusCounts.get(status) }))
-    ],
-    links: activeStatuses.map((status) => ({
-      source: "applications",
-      target: `status:${status}`,
-      value: statusCounts.get(status)
-    }))
-  };
-  const width = Math.max(900, workSankeyChart.clientWidth || 900);
-  const height = Math.max(560, 180 + activeStatuses.length * 56);
+  const model = workSankeyModel(rows);
+  const width = Math.max(1100, workSankeyChart.clientWidth || 0, 390 + model.maxDepth * 190);
+  const height = Math.max(540, 160 + model.nodes.length * 58);
   const svg = d3.select(workSankeyChart)
     .append("svg")
     .attr("class", "finance-sankey-svg")
     .attr("viewBox", `0 0 ${width} ${height}`)
-    .attr("role", "img")
-    .attr("aria-label", "Sankey chart showing the current status of job applications");
+    .style("width", `${width}px`)
+    .attr("role", "group")
+    .attr("aria-label", "One Sankey chart showing the ordered screening process for every job application");
   const graph = d3.sankey()
     .nodeId((node) => node.id)
+    .nodeAlign(d3.sankeyLeft)
     .nodeWidth(18)
-    .nodePadding(24)
-    .extent([[190, 32], [width - 220, height - 32]])({
+    .nodePadding(48)
+    .extent([[170, 54], [width - 190, height - 54]])({
       nodes: model.nodes.map((node) => ({ ...node })),
       links: model.links.map((link) => ({ ...link }))
     });
-  const statusColor = (status) => ({
-    Saved: "#aab2bd",
-    Applied: "#9ffcdf",
-    Screen: "#7cc7ff",
-    Interview: "#c9a7ff",
-    Offer: "#8fe39c",
-    Rejected: "#e58b8b",
-    Withdrawn: "#8a919a"
-  })[status] || "#ffffff";
+  const statusColor = (status) => {
+    const label = status.toLowerCase();
+    if (label.includes("offer")) return "#8fe39c";
+    if (label.includes("reject")) return "#e58b8b";
+    if (label.includes("withdraw")) return "#8a919a";
+    if (label === "no response") return "#8a919a";
+    if (label.includes("interview") || label.includes("final")) return "#c9a7ff";
+    if (label.includes("screen") || label.includes("assessment") || label.includes("test")) return "#7cc7ff";
+    if (label.includes("applied")) return "#9ffcdf";
+    if (label.includes("saved")) return "#aab2bd";
+    return "#f6c978";
+  };
   svg.append("g")
     .selectAll("path")
     .data(graph.links)
     .join("path")
     .attr("class", "finance-sankey-link")
+    .classed("is-clickable", true)
+    .attr("role", "button")
+    .attr("tabindex", "0")
+    .attr("aria-label", (link) => `${link.source.name} to ${link.target.name}: ${link.jobIds.length} application${link.jobIds.length === 1 ? "" : "s"}. Show jobs`)
     .attr("d", d3.sankeyLinkHorizontal())
     .attr("stroke", (link) => statusColor(link.target.name))
     .attr("stroke-width", (link) => Math.max(1, link.width))
+    .on("click", (event, link) => {
+      event.stopPropagation();
+      openWorkSankeyJobs(`${link.source.name} → ${link.target.name}`, link.jobIds);
+    })
+    .on("keydown", (event, link) => {
+      if (event.key === "Enter" || event.key === " ") {
+        event.preventDefault();
+        openWorkSankeyJobs(`${link.source.name} → ${link.target.name}`, link.jobIds);
+      }
+    })
     .append("title")
-    .text((link) => `${link.target.name}: ${link.value} application${link.value === 1 ? "" : "s"}`);
+    .text((link) => `${link.source.name} → ${link.target.name}: ${link.value} application${link.value === 1 ? "" : "s"}`);
   const nodes = svg.append("g")
     .selectAll("g")
     .data(graph.nodes)
     .join("g")
-    .attr("class", "finance-sankey-node");
+    .attr("class", "finance-sankey-node")
+    .classed("is-clickable", true)
+    .attr("role", "button")
+    .attr("tabindex", "0")
+    .attr("aria-label", (node) => `${node.name}: ${node.jobIds.length} application${node.jobIds.length === 1 ? "" : "s"}. Show jobs`)
+    .on("click", (event, node) => {
+      event.stopPropagation();
+      openWorkSankeyJobs(node.name, node.jobIds);
+    })
+    .on("keydown", (event, node) => {
+      if (event.key === "Enter" || event.key === " ") {
+        event.preventDefault();
+        openWorkSankeyJobs(node.name, node.jobIds);
+      }
+    });
   nodes.append("rect")
     .attr("x", (node) => node.x0)
     .attr("y", (node) => node.y0)
@@ -2262,7 +2420,7 @@ function renderWorkSankey() {
     .attr("x", (node) => node.kind === "pool" ? node.x0 - 14 : node.x1 + 14)
     .attr("y", (node) => (node.y0 + node.y1) / 2 + 11)
     .attr("text-anchor", (node) => node.kind === "pool" ? "end" : "start")
-    .text((node) => `${node.value} application${node.value === 1 ? "" : "s"}`);
+    .text((node) => `${node.jobIds.length} application${node.jobIds.length === 1 ? "" : "s"}`);
 }
 
 function updateInternshipNotification() {
@@ -2284,6 +2442,18 @@ function internshipDecisionButton(label, decision, className = "") {
   button.dataset.decision = decision;
   button.addEventListener("click", () => decideWorkInternship(decision, button));
   return button;
+}
+
+function selectInternshipView(view, { focus = false } = {}) {
+  for (const button of internshipViewButtons) {
+    const active = button.dataset.internshipView === view;
+    button.setAttribute("aria-selected", String(active));
+    button.tabIndex = active ? 0 : -1;
+    if (active && focus) button.focus();
+  }
+  for (const panel of internshipPanels) {
+    panel.hidden = panel.dataset.internshipPanel !== view;
+  }
 }
 
 function internshipAgeInDays(age) {
@@ -6059,6 +6229,46 @@ document.querySelector("[data-close-work-sankey]").addEventListener("click", () 
   workSankeyDialog.close();
 });
 
+document.querySelector("[data-close-work-sankey-jobs]").addEventListener("click", () => {
+  workSankeyJobsDialog.close();
+});
+
+document.querySelector("[data-close-work-process]").addEventListener("click", () => {
+  workProcessDialog.close();
+});
+
+document.querySelector("[data-add-work-process-stage]").addEventListener("click", () => {
+  if (editingWorkProcessStages.length >= 20) {
+    workProcessStatus.textContent = "A process can have up to 20 stages.";
+    return;
+  }
+  editingWorkProcessStages.push(`Screen ${editingWorkProcessStages.filter((stage) => /screen/i.test(stage)).length + 1}`);
+  renderWorkProcessEditor();
+  workProcessList.querySelector(".work-process-stage:last-child input")?.focus();
+});
+
+workProcessForm.addEventListener("submit", async (event) => {
+  event.preventDefault();
+  const process = editingWorkProcessStages.map((stage) => stage.trim()).filter(Boolean);
+  if (!process.length) {
+    workProcessStatus.textContent = "Keep at least one named stage.";
+    return;
+  }
+  workProcessStatus.textContent = "Saving…";
+  try {
+    const result = await api(`/api/work/applications/${editingWorkProcessId}`, {
+      method: "PATCH",
+      body: JSON.stringify({ process })
+    });
+    financeData.workApplications = result.applications || financeData.workApplications;
+    financeData.workStatuses = result.statuses || financeData.workStatuses;
+    renderWork();
+    workProcessDialog.close();
+  } catch (error) {
+    workProcessStatus.textContent = error.message || "The screening process could not be saved.";
+  }
+});
+
 document.querySelector("[data-open-internship-queue]").addEventListener("click", () => {
   workInternshipIndex = 0;
   renderInternshipQueue();
@@ -6070,6 +6280,64 @@ document.querySelector("[data-open-internship-queue]").addEventListener("click",
 
 document.querySelector("[data-close-internship-queue]").addEventListener("click", () => {
   internshipQueueDialog.close();
+});
+
+for (const [index, button] of internshipViewButtons.entries()) {
+  button.addEventListener("click", () => selectInternshipView(button.dataset.internshipView));
+  button.addEventListener("keydown", (event) => {
+    if (!["ArrowLeft", "ArrowRight", "Home", "End"].includes(event.key)) return;
+    event.preventDefault();
+    const nextIndex = event.key === "Home" ? 0 : event.key === "End" ? internshipViewButtons.length - 1
+      : (index + (event.key === "ArrowRight" ? 1 : -1) + internshipViewButtons.length) % internshipViewButtons.length;
+    selectInternshipView(internshipViewButtons[nextIndex].dataset.internshipView, { focus: true });
+  });
+}
+
+internshipExternalForm.addEventListener("submit", async (event) => {
+  event.preventDefault();
+  const submit = internshipExternalForm.querySelector('[type="submit"]');
+  if (submit.disabled) return;
+  const fields = new FormData(internshipExternalForm);
+  const company = String(fields.get("company") || "").trim();
+  const role = String(fields.get("role") || "").trim();
+  if (!company || !role) {
+    internshipExternalStatus.textContent = "Enter a company and role to save this job.";
+    return;
+  }
+  submit.disabled = true;
+  internshipExternalStatus.textContent = "Saving…";
+  try {
+    const location = String(fields.get("location") || "").trim();
+    const result = await api("/api/work/applications", {
+      method: "POST",
+      body: JSON.stringify({
+        company, role, status: "Saved",
+        portalUrl: String(fields.get("portalUrl") || "").trim(),
+        notes: [`Found on ${fields.get("source")}.`, location ? `Location: ${location}` : ""].filter(Boolean).join("\n")
+      })
+    });
+    financeData.workApplications = result.applications || financeData.workApplications;
+    financeData.workStatuses = result.statuses || financeData.workStatuses;
+    renderWork();
+    internshipExternalForm.reset();
+    internshipExternalStatus.replaceChildren(document.createTextNode(`${company} saved. `));
+    const view = document.createElement("button");
+    view.type = "button";
+    view.className = "internship-view-work";
+    view.textContent = "View in Work →";
+    view.addEventListener("click", () => {
+      workQuery = company;
+      workSearch.value = company;
+      renderWork();
+      internshipQueueDialog.close();
+      workSearch.focus();
+    });
+    internshipExternalStatus.append(view);
+  } catch (error) {
+    internshipExternalStatus.textContent = error.message || "Could not save this job. Please try again.";
+  } finally {
+    submit.disabled = false;
+  }
 });
 
 for (const button of internshipFilterButtons) {

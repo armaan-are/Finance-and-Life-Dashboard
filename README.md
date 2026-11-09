@@ -88,6 +88,16 @@ npm run dev
 
 Open [http://localhost:3000](http://localhost:3000).
 
+### Finance terminal
+
+With Lifepane running, open a second terminal and run:
+
+```sh
+npm run finance:cli
+```
+
+The interactive CLI shows monthly income and spending, recent activity, budgets, cash-flow buckets, connected-account snapshots, and loans. You can add, edit, search, and delete income or spending entries; changes appear in the browser app because both use the same local API. Use `npm run finance:cli -- --help` for server address and color options. The budget builder's recurring projections remain in the browser; the terminal shows each base item and its repeat schedule.
+
 The app creates `data/life-portal.sqlite` on first run. The legacy filename is retained so existing Life Portal installations keep their data after upgrading to Lifepane. Keep `.env` and `data/` private.
 
 ## Classes

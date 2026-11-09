@@ -1814,6 +1814,24 @@ h2 {
   text-align: right;
 }
 
+.work-sankey-job-row {
+  grid-template-columns: minmax(110px, 1fr) minmax(140px, 1fr);
+}
+
+.work-sankey-job-row strong {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.work-sankey-job-row small {
+  grid-column: 1 / -1;
+  text-align: left;
+  line-height: 1.4;
+  overflow-wrap: anywhere;
+}
+
 .sankey-chart {
   min-height: 340px;
   display: grid;
@@ -1835,7 +1853,64 @@ h2 {
 }
 
 .work-sankey-dialog .finance-sankey-chart {
-  overflow: hidden auto;
+  overflow: auto;
+}
+
+.work-process-dialog {
+  width: min(580px, calc(100vw - 32px));
+}
+
+.work-process-dialog .budget-dialog-head p {
+  margin: 5px 0 0;
+  color: #667085;
+  font-size: 13px;
+}
+
+.work-process-list {
+  display: grid;
+  gap: 8px;
+  margin: 18px 0 12px;
+}
+
+.work-process-stage {
+  display: grid;
+  grid-template-columns: 28px minmax(0, 1fr) auto;
+  gap: 8px;
+  align-items: center;
+}
+
+.work-process-stage-number {
+  color: #7b8494;
+  font-size: 12px;
+  font-weight: 700;
+  text-align: center;
+}
+
+.work-process-stage-actions {
+  display: flex;
+  gap: 4px;
+}
+
+.work-process-stage-actions button {
+  width: 30px;
+  height: 30px;
+  padding: 0;
+}
+
+.work-process-add {
+  width: 100%;
+}
+
+.work-process-actions {
+  justify-content: space-between;
+}
+
+.work-process-button {
+  width: 100%;
+  min-width: 112px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
 .internship-queue-dialog {
@@ -1962,6 +2037,7 @@ h2 {
   fill: none;
   stroke-opacity: 0.24;
   mix-blend-mode: screen;
+  pointer-events: stroke;
 }
 
 .finance-sankey-link:hover {
@@ -1971,6 +2047,10 @@ h2 {
 .finance-sankey-link.is-clickable,
 .finance-sankey-node.is-clickable {
   cursor: pointer;
+}
+
+.finance-sankey-link.is-clickable:focus-visible {
+  stroke-opacity: 0.8;
 }
 
 .finance-sankey-node.is-clickable:focus-visible rect {
@@ -4347,7 +4427,7 @@ html.reduced-motion *::after {
 
 .work-table {
   width: 100%;
-  min-width: 1060px;
+  min-width: 1200px;
   border-collapse: collapse;
   table-layout: fixed;
 }
@@ -4365,14 +4445,15 @@ html.reduced-motion *::after {
   text-transform: uppercase;
 }
 
-.work-table th:nth-child(1) { width: 15%; }
-.work-table th:nth-child(2) { width: 18%; }
-.work-table th:nth-child(3) { width: 11%; }
-.work-table th:nth-child(4),
-.work-table th:nth-child(5) { width: 11%; }
-.work-table th:nth-child(6) { width: 16%; }
-.work-table th:nth-child(7) { width: 15%; }
-.work-table th:nth-child(8) { width: 42px; }
+.work-table th:nth-child(1) { width: 14%; }
+.work-table th:nth-child(2) { width: 16%; }
+.work-table th:nth-child(3) { width: 10%; }
+.work-table th:nth-child(4) { width: 12%; }
+.work-table th:nth-child(5),
+.work-table th:nth-child(6) { width: 10%; }
+.work-table th:nth-child(7) { width: 14%; }
+.work-table th:nth-child(8) { width: 14%; }
+.work-table th:nth-child(9) { width: 42px; }
 
 .work-table .work-row { min-width: 0; transition: background 120ms ease; }
 .work-row:hover { background: #f8faff; }
@@ -4491,7 +4572,95 @@ html.reduced-motion *::after {
   color: #172033;
   color-scheme: light;
   box-shadow: 0 32px 90px rgba(8, 15, 29, 0.26);
-  overflow: hidden;
+  overflow-x: hidden;
+  overflow-y: auto;
+}
+
+.internship-finder-tabs {
+  display: flex;
+  gap: 24px;
+  padding: 0 28px;
+  border-bottom: 1px solid #e7eaf0;
+}
+
+.internship-finder-tabs button {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  min-height: 45px;
+  padding: 0;
+  border: 0;
+  border-bottom: 2px solid transparent;
+  background: transparent;
+  color: #667085;
+  font: inherit;
+  font-size: 13px;
+  font-weight: 650;
+  cursor: pointer;
+}
+
+.internship-finder-tabs button[aria-selected="true"] { border-bottom-color: #315fe9; color: #2852c5; }
+.internship-finder-tabs button span { padding: 2px 6px; border-radius: 6px; background: #eef2fb; font-size: 10px; }
+.internship-finder-tabs button:focus-visible { outline: 2px solid #315fe9; outline-offset: 3px; }
+[data-internship-panel][hidden] { display: none; }
+
+.internship-queue-toolbar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 16px 28px;
+}
+.internship-queue-toolbar p { margin: 0; color: #667085; font-size: 12px; }
+.internship-queue-toolbar .internship-queue-filters { margin-top: 0; flex-shrink: 0; }
+.internship-boards-panel { padding: 24px 28px; background: #f8f9fc; }
+.internship-boards-intro h3 { margin: 0 0 7px; color: #172033; font-size: 19px; letter-spacing: -.025em; }
+.internship-boards-intro p { max-width: 62ch; margin: 0 0 20px; color: #667085; font-size: 13px; line-height: 1.6; }
+.internship-board-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; }
+.internship-board-card {
+  display: flex;
+  flex-direction: column;
+  gap: 9px;
+  min-width: 0;
+  padding: 19px;
+  border: 1px solid #e1e6ee;
+  border-radius: 14px;
+  background: #fff;
+  color: #667085;
+  text-decoration: none;
+  transition: border-color 140ms ease, box-shadow 140ms ease;
+}
+.internship-board-card:hover { border-color: #9cb4f4; box-shadow: 0 5px 18px rgba(49, 95, 233, .07); }
+.internship-board-card:focus-visible { outline: 2px solid #315fe9; outline-offset: 3px; }
+.internship-board-card .internship-board-category { color: #315fe9; font-size: 10px; font-weight: 750; letter-spacing: .035em; text-transform: uppercase; }
+.internship-board-card strong { display: flex; align-items: center; justify-content: space-between; color: #172033; font-size: 17px; }
+.internship-board-card strong span { color: #8894a7; font-size: 16px; }
+.internship-board-card > span:not(.internship-board-category) { font-size: 12px; line-height: 1.6; }
+.internship-board-card small { margin-top: auto; padding-top: 5px; color: #7b8495; font-size: 10px; line-height: 1.5; }
+.internship-external-save { margin-top: 20px; border: 1px solid #dce4f4; border-radius: 13px; background: #fff; }
+.internship-external-save summary { padding: 16px; color: #2852c5; font-size: 13px; font-weight: 650; cursor: pointer; }
+.internship-external-save form { padding: 0 16px 16px; }
+.internship-external-save form > p { margin: 0 0 15px; color: #667085; font-size: 12px; line-height: 1.5; }
+.internship-external-fields { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; }
+.internship-external-fields label { display: grid; gap: 6px; min-width: 0; color: #536074; font-size: 12px; font-weight: 600; }
+.internship-external-fields .internship-external-url { grid-column: 1 / -1; }
+.internship-external-fields .ledger-input,
+.internship-external-fields .ledger-select { width: 100%; min-width: 0; height: 40px; padding: 0 10px; border: 1px solid #dfe4eb; border-radius: 8px; background: #fff; color: #172033; font-size: 13px; }
+.internship-external-fields input:focus-visible,
+.internship-external-fields select:focus-visible { outline: 2px solid #315fe9; outline-offset: 2px; }
+.internship-external-actions { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin-top: 16px; }
+.internship-external-actions > span { color: #536074; font-size: 12px; line-height: 1.6; }
+.internship-external-actions > .add-button { flex-shrink: 0; height: 38px; padding: 0 14px; border: 0; border-radius: 9px; background: #315fe9; color: #fff; font-size: 12px; font-weight: 650; cursor: pointer; }
+.internship-external-actions > .add-button:disabled { opacity: .55; cursor: wait; }
+.internship-view-work { padding: 0; border: 0; background: transparent; color: #2852c5; font: inherit; text-decoration: underline; cursor: pointer; }
+
+@media (max-width: 560px) {
+  .internship-finder-tabs { padding: 0 20px; }
+  .internship-queue-toolbar { align-items: flex-start; flex-direction: column; padding: 14px 20px; }
+  .internship-boards-panel { padding: 20px; }
+  .internship-board-grid,
+  .internship-external-fields { grid-template-columns: minmax(0, 1fr); }
+  .internship-external-actions { align-items: flex-start; flex-direction: column; }
 }
 
 .internship-queue-dialog::backdrop {

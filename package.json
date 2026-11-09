@@ -5,6 +5,7 @@
   "type": "module",
   "scripts": {
     "dev": "node server.js",
+    "finance:cli": "node scripts/finance-cli.mjs",
     "agent:inspect": "node scripts/application-runner.mjs",
     "agent:run": "node scripts/application-runner.mjs --run",
     "test": "node --test tests/*.test.mjs"

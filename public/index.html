@@ -5,7 +5,7 @@
     <meta name="viewport" content="width=device-width, initial-scale=1">
     <title>Lifepane</title>
     <link rel="icon" href="/favicon.svg" type="image/svg+xml">
-    <link rel="stylesheet" href="/styles.css?v=20261001-classes-1">
+    <link rel="stylesheet" href="/styles.css?v=20261108-work-flow-1">
   </head>
   <body>
     <nav class="tab-bar" aria-label="Lifepane sections">
@@ -425,7 +425,7 @@
               <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="6.5"></circle><path d="m16 16 4 4"></path></svg>
               <input class="ledger-input work-search" type="search" placeholder="Search applications" aria-label="Search applications" data-work-search>
             </label>
-            <button class="add-button work-notification-button" type="button" data-open-internship-queue aria-label="Open new internship queue">
+            <button class="add-button work-notification-button" type="button" data-open-internship-queue aria-label="Find internships and explore job boards">
               Find internships <span data-internship-notification-count>0</span>
             </button>
             <div class="work-autopilot-quick" aria-label="Internship autopilot controls" hidden>
@@ -472,6 +472,7 @@
                   <th scope="col">Company</th>
                   <th scope="col">Role</th>
                   <th scope="col">Status</th>
+                  <th scope="col">Process</th>
                   <th scope="col">Applied</th>
                   <th scope="col">Deadline</th>
                   <th scope="col">Portal</th>
@@ -696,18 +697,51 @@
         <div class="sankey-chart finance-sankey-chart" data-work-sankey-chart></div>
       </form>
     </dialog>
+    <dialog class="budget-dialog sankey-transactions-dialog" data-work-sankey-jobs-dialog>
+      <div class="budget-dialog-head">
+        <h2 data-work-sankey-jobs-title>Applications</h2>
+        <button class="delete-row" type="button" data-close-work-sankey-jobs aria-label="Close applications">x</button>
+      </div>
+      <div class="sankey-transactions-summary" data-work-sankey-jobs-summary></div>
+      <div class="sankey-transactions-list" data-work-sankey-jobs-list></div>
+    </dialog>
+    <dialog class="budget-dialog work-process-dialog" data-work-process-dialog aria-labelledby="work-process-title">
+      <form class="budget-form" method="dialog" data-work-process-form>
+        <div class="budget-dialog-head">
+          <div>
+            <h2 id="work-process-title" data-work-process-title>Screening process</h2>
+            <p>Put this job’s screening rounds in the order they happen.</p>
+          </div>
+          <button class="delete-row" type="button" data-close-work-process aria-label="Close screening process">x</button>
+        </div>
+        <div class="work-process-list" data-work-process-list></div>
+        <button class="add-button work-process-add" type="button" data-add-work-process-stage>+ Add screening round</button>
+        <div class="profile-form-actions work-process-actions">
+          <span data-work-process-status aria-live="polite"></span>
+          <button class="add-button save-budget" type="submit">Save order</button>
+        </div>
+      </form>
+    </dialog>
     <dialog class="budget-dialog internship-queue-dialog" data-internship-queue-dialog aria-labelledby="internship-finder-title">
       <div class="budget-dialog-head internship-queue-head">
         <div>
           <h2 id="internship-finder-title">Internship finder</h2>
+          <p>Review your queue and discover more places to apply.</p>
+        </div>
+        <button class="delete-row" type="button" data-close-internship-queue aria-label="Close internship finder">×</button>
+      </div>
+      <div class="internship-finder-tabs" role="tablist" aria-label="Internship finder views">
+        <button id="internship-queue-tab" type="button" role="tab" aria-selected="true" aria-controls="internship-queue-panel" data-internship-view="queue">Your queue</button>
+        <button id="internship-boards-tab" type="button" role="tab" aria-selected="false" aria-controls="internship-boards-panel" tabindex="-1" data-internship-view="boards">Explore boards <span>6</span></button>
+      </div>
+      <section id="internship-queue-panel" role="tabpanel" aria-labelledby="internship-queue-tab" data-internship-panel="queue">
+        <div class="internship-queue-toolbar">
           <p data-internship-queue-summary>Newest opportunities first</p>
-          <div class="internship-queue-filters" aria-label="Filter internships">
+          <div class="internship-queue-filters" role="group" aria-label="Filter internships">
             <button class="internship-filter is-active" type="button" data-internship-filter="all" aria-pressed="true">All</button>
             <button class="internship-filter" type="button" data-internship-filter="recent" aria-pressed="false">Past 3 days</button>
           </div>
         </div>
-        <button class="delete-row" type="button" data-close-internship-queue aria-label="Close internship finder">×</button>
-      </div>
       <div class="internship-queue-progress" aria-hidden="true"><span data-internship-queue-progress></span></div>
       <div class="internship-queue-card" data-internship-queue-card></div>
       <div class="internship-queue-footer">
@@ -717,6 +751,68 @@
           <button class="add-button" type="button" data-internship-next aria-label="Next internship">Next →</button>
         </div>
       </div>
+      </section>
+      <section id="internship-boards-panel" class="internship-boards-panel" role="tabpanel" aria-labelledby="internship-boards-tab" data-internship-panel="boards" hidden>
+        <div class="internship-boards-intro">
+          <h3>Look beyond your queue</h3>
+          <p>Explore these boards in a new tab, then save a role below to keep it in your Work tracker. Your queue imports from SimplifyJobs.</p>
+        </div>
+        <div class="internship-board-grid">
+          <a class="internship-board-card" href="https://joinhandshake.com/students/whos-hiring/" target="_blank" rel="noopener noreferrer">
+            <span class="internship-board-category">Students &amp; graduates</span>
+            <strong>Handshake <span aria-hidden="true">↗</span></strong>
+            <span>Internships and employers recruiting through your school.</span>
+            <small>Try first · School sign-in may be needed</small>
+          </a>
+          <a class="internship-board-card" href="https://github.com/speedyapply/2027-SWE-College-Jobs" target="_blank" rel="noopener noreferrer">
+            <span class="internship-board-category">2027 tech roles</span>
+            <strong>SpeedyApply <span aria-hidden="true">↗</span></strong>
+            <span>A daily-updated list of software internships and new-grad jobs.</span>
+            <small>Try first · Similar to the Simplify list</small>
+          </a>
+          <a class="internship-board-card" href="https://hiringcafe.com/" target="_blank" rel="noopener noreferrer">
+            <span class="internship-board-category">Detailed search</span>
+            <strong>HiringCafe <span aria-hidden="true">↗</span></strong>
+            <span>Narrow your search by experience, posting date, and location.</span>
+            <small>Try first · Filter for internships</small>
+          </a>
+          <a class="internship-board-card" href="https://wellfound.com/jobs" target="_blank" rel="noopener noreferrer">
+            <span class="internship-board-category">Startups &amp; tech</span>
+            <strong>Wellfound <span aria-hidden="true">↗</span></strong>
+            <span>Explore startup teams and filter for internship opportunities.</span>
+            <small>Good for discovering smaller companies</small>
+          </a>
+          <a class="internship-board-card" href="https://www.ycombinator.com/jobs/" target="_blank" rel="noopener noreferrer">
+            <span class="internship-board-category">YC startups</span>
+            <strong>Y Combinator <span aria-hidden="true">↗</span></strong>
+            <span>Find engineering roles at companies backed by Y Combinator.</span>
+            <small>Check each role’s experience requirements</small>
+          </a>
+          <a class="internship-board-card" href="https://www.linkedin.com/jobs/search/?keywords=software%20engineer%20intern&f_JT=I&sortBy=DD" target="_blank" rel="noopener noreferrer">
+            <span class="internship-board-category">Broad coverage</span>
+            <strong>LinkedIn Jobs <span aria-hidden="true">↗</span></strong>
+            <span>Search software internships and find connections at each company.</span>
+            <small>Opens internship search · Newest first</small>
+          </a>
+        </div>
+        <details class="internship-external-save">
+          <summary>+ Save a job from any board</summary>
+          <form data-internship-external-form>
+            <p>Save it to Work now and update its status as you apply.</p>
+            <div class="internship-external-fields">
+              <label>Company<input class="ledger-input" name="company" maxlength="240" required autocomplete="organization" placeholder="Company name"></label>
+              <label>Role<input class="ledger-input" name="role" maxlength="240" required placeholder="Software Engineer Intern"></label>
+              <label class="internship-external-url">Job link<input class="ledger-input" name="portalUrl" type="url" pattern="https?://.*" maxlength="2000" required placeholder="https://…"></label>
+              <label>Found on<select class="ledger-select" name="source"><option>Handshake</option><option>SpeedyApply</option><option>HiringCafe</option><option>Wellfound</option><option>Y Combinator</option><option>LinkedIn Jobs</option><option selected>Other</option></select></label>
+              <label>Location (optional)<input class="ledger-input" name="location" maxlength="240" placeholder="City or remote"></label>
+            </div>
+            <div class="internship-external-actions">
+              <span role="status" data-internship-external-status></span>
+              <button class="add-button" type="submit">Save to Work</button>
+            </div>
+          </form>
+        </details>
+      </section>
     </dialog>
     <dialog class="budget-dialog work-agent-dialog" data-work-agent-dialog aria-labelledby="work-agent-title" hidden>
       <div class="budget-dialog-head work-agent-dialog-head">
@@ -1252,6 +1348,6 @@
     <script src="/vendor/d3/d3.min.js"></script>
     <script src="/vendor/d3-sankey/d3-sankey.min.js"></script>
     <script src="/local-classes.js"></script>
-    <script src="/app.js?v=20260924-universal-classes-1"></script>
+    <script src="/app.js?v=20261108-work-flow-1"></script>
   </body>
 </html>
