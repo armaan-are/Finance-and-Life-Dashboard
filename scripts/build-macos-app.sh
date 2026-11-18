@@ -71,18 +71,6 @@ CLANG_MODULE_CACHE_PATH="${module_cache_dir}" \
 rm -rf "${icon_work_dir}"
 mkdir -p "${iconset_dir}"
 
-CLANG_MODULE_CACHE_PATH="${module_cache_dir}" \
-/usr/bin/swiftc \
-  -parse-as-library \
-  -O \
-  -target "${swift_target}" \
-  -module-cache-path "${module_cache_dir}" \
-  -framework AppKit \
-  -o "${icon_work_dir}/IconRenderer" \
-  "${project_root}/macos/IconRenderer.swift"
-
-"${icon_work_dir}/IconRenderer" "${icon_work_dir}/AppIcon-1024.png"
-
 for icon_spec in \
   "16 icon_16x16.png" \
   "32 icon_16x16@2x.png" \
@@ -98,7 +86,7 @@ for icon_spec in \
   filename="${icon_spec#* }"
   /usr/bin/sips \
     -z "${dimensions}" "${dimensions}" \
-    "${icon_work_dir}/AppIcon-1024.png" \
+    "${project_root}/macos/AppIcon.png" \
     --out "${iconset_dir}/${filename}" \
     >/dev/null
 done

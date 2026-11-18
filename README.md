@@ -1,5 +1,5 @@
 <p align="center">
-  <img src="public/favicon.svg" width="88" height="88" alt="Lifepane logo">
+  <img src="public/app-icon.png" width="88" height="88" alt="Lifepane logo">
 </p>
 
 <h1 align="center">Lifepane</h1>
