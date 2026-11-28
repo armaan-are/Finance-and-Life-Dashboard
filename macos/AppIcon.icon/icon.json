@@ -1,0 +1,135 @@
+{
+  "fill-specializations": [
+    {
+      "value": {
+        "linear-gradient": [
+          "extended-srgb:0.14118,0.35686,0.39216,1.00000",
+          "extended-srgb:0.06275,0.18039,0.22353,1.00000"
+        ]
+      }
+    },
+    {
+      "appearance": "dark",
+      "value": {
+        "solid": "extended-srgb:0.00000,0.00000,0.00000,1.00000"
+      }
+    }
+  ],
+  "groups": [
+    {
+      "name": "Dashboard",
+      "layers": [
+        {
+          "name": "Sidebar",
+          "image-name": "Sidebar.svg",
+          "glass": true,
+          "fill-specializations": [
+            {
+              "value": {
+                "linear-gradient": [
+                  "extended-srgb:0.44706,0.92157,0.87059,1.00000",
+                  "extended-srgb:0.12941,0.64314,0.68235,1.00000"
+                ]
+              }
+            },
+            {
+              "appearance": "dark",
+              "value": {
+                "solid": "extended-srgb:0.33725,0.77255,0.74118,1.00000"
+              }
+            }
+          ],
+          "glass-specializations": [
+            {
+              "appearance": "dark",
+              "value": false
+            }
+          ]
+        },
+        {
+          "name": "Main",
+          "image-name": "Main.svg",
+          "glass": true,
+          "fill-specializations": [
+            {
+              "value": {
+                "linear-gradient": [
+                  "extended-srgb:0.72549,1.00000,0.94118,1.00000",
+                  "extended-srgb:0.33725,0.86275,0.81176,1.00000"
+                ]
+              }
+            },
+            {
+              "appearance": "dark",
+              "value": {
+                "solid": "extended-srgb:0.64706,0.95294,0.89804,1.00000"
+              }
+            }
+          ],
+          "glass-specializations": [
+            {
+              "appearance": "dark",
+              "value": false
+            }
+          ]
+        },
+        {
+          "name": "Footer",
+          "image-name": "Footer.svg",
+          "glass": true,
+          "fill-specializations": [
+            {
+              "value": {
+                "linear-gradient": [
+                  "extended-srgb:0.31373,0.82745,0.81176,1.00000",
+                  "extended-srgb:0.14118,0.55686,0.66667,1.00000"
+                ]
+              }
+            },
+            {
+              "appearance": "dark",
+              "value": {
+                "solid": "extended-srgb:0.25098,0.65490,0.69020,1.00000"
+              }
+            }
+          ],
+          "glass-specializations": [
+            {
+              "appearance": "dark",
+              "value": false
+            }
+          ]
+        }
+      ],
+      "shadow": {
+        "kind": "neutral",
+        "opacity": 0.24
+      },
+      "translucency": {
+        "enabled": false,
+        "value": 0.1
+      },
+      "lighting": "individual",
+      "shadow-specializations": [
+        {
+          "appearance": "dark",
+          "value": {
+            "kind": "none",
+            "opacity": 0
+          }
+        }
+      ],
+      "specular-specializations": [
+        {
+          "appearance": "dark",
+          "value": false
+        }
+      ]
+    }
+  ],
+  "supported-platforms": {
+    "squares": [
+      "macOS"
+    ]
+  }
+}

@@ -1,5 +1,5 @@
 <p align="center">
-  <img src="public/app-icon.png" width="88" height="88" alt="Lifepane logo">
+  <img src="public/app-icon.png" width="88" height="88" alt="Lifepane’s three teal panes on black">
 </p>
 
 <h1 align="center">Lifepane</h1>
@@ -118,14 +118,14 @@ Optional browser integration tests require Google Chrome and additional applicat
 
 ## macOS app
 
-Build the lightweight native launcher:
+Build the lightweight native launcher with Xcode 26 or later:
 
 ```sh
 chmod +x scripts/build-macos-app.sh
 scripts/build-macos-app.sh
 ```
 
-Open `dist/Lifepane.app`. It starts the local server, opens Lifepane in the default browser, stays available from its Dock icon, and adds an SF Symbol to the menu bar. Clicking the Dock icon again reopens the app. Use the menu to open Lifepane or choose **Stop Server & Quit**.
+Open `dist/Lifepane.app`. It starts the local server, opens Lifepane in the default browser, stays available from its Dock icon, and adds a monochrome version of the Lifepane icon to the menu bar. Clicking the Dock icon again reopens the app. Use the menu to open Lifepane or choose **Stop Server & Quit**.
 
 Private runtime files live in `~/Library/Application Support/Lifepane`. During the first renamed build, the launcher safely copies an existing `.env` and SQLite database from `~/Library/Application Support/Life Portal` when Lifepane does not already have them.
 

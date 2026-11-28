@@ -10,8 +10,6 @@ macos_dir="${contents_dir}/MacOS"
 bundle_resources_dir="${contents_dir}/Resources"
 resources_dir="${bundle_resources_dir}/Lifepane"
 module_cache_dir="${TMPDIR:-/tmp}/life-portal-swift-module-cache"
-icon_work_dir="${TMPDIR:-/tmp}/life-portal-icon-build"
-iconset_dir="${icon_work_dir}/AppIcon.iconset"
 support_dir="${HOME}/Library/Application Support/Lifepane"
 legacy_support_dir="${HOME}/Library/Application Support/Life Portal"
 support_data_dir="${support_dir}/data"
@@ -22,9 +20,26 @@ else
   swift_target="arm64-apple-macosx13.0"
 fi
 
+# Compile the layered app icon and its legacy .icns fallback with Apple's toolchain.
+icon_build_dir="$(mktemp -d "${TMPDIR:-/tmp}/lifepane-icon.XXXXXX")"
+trap 'rm -rf "${icon_build_dir}"' EXIT
+info_plist="${project_root}/macos/Info.plist"
+minimum_version="$(/usr/libexec/PlistBuddy -c 'Print :LSMinimumSystemVersion' "${info_plist}")"
+
+/usr/bin/xcrun actool \
+  --compile "${icon_build_dir}" \
+  --platform macosx \
+  --target-device mac \
+  --minimum-deployment-target "${minimum_version}" \
+  --app-icon AppIcon \
+  --output-partial-info-plist "${icon_build_dir}/AppIcon.plist" \
+  "${project_root}/macos/AppIcon.icon"
+
+cp "${info_plist}" "${icon_build_dir}/Info.plist"
+/usr/libexec/PlistBuddy -c "Merge \"${icon_build_dir}/AppIcon.plist\"" "${icon_build_dir}/Info.plist"
+
 mkdir -p "${macos_dir}" "${bundle_resources_dir}" "${support_data_dir}"
 mkdir -p "${module_cache_dir}"
-cp "${project_root}/macos/Info.plist" "${contents_dir}/Info.plist"
 
 if [[ ! -f "${support_dir}/.env" && -f "${legacy_support_dir}/.env" ]]; then
   cp "${legacy_support_dir}/.env" "${support_dir}/.env"
@@ -68,33 +83,9 @@ CLANG_MODULE_CACHE_PATH="${module_cache_dir}" \
   -o "${macos_dir}/LifePortalLauncher" \
   "${project_root}/macos/LifePortalLauncher.swift"
 
-rm -rf "${icon_work_dir}"
-mkdir -p "${iconset_dir}"
-
-for icon_spec in \
-  "16 icon_16x16.png" \
-  "32 icon_16x16@2x.png" \
-  "32 icon_32x32.png" \
-  "64 icon_32x32@2x.png" \
-  "128 icon_128x128.png" \
-  "256 icon_128x128@2x.png" \
-  "256 icon_256x256.png" \
-  "512 icon_256x256@2x.png" \
-  "512 icon_512x512.png" \
-  "1024 icon_512x512@2x.png"; do
-  dimensions="${icon_spec%% *}"
-  filename="${icon_spec#* }"
-  /usr/bin/sips \
-    -z "${dimensions}" "${dimensions}" \
-    "${project_root}/macos/AppIcon.png" \
-    --out "${iconset_dir}/${filename}" \
-    >/dev/null
-done
-
-/usr/bin/iconutil \
-  -c icns \
-  "${iconset_dir}" \
-  -o "${bundle_resources_dir}/AppIcon.icns"
+cp "${icon_build_dir}/Info.plist" "${contents_dir}/Info.plist"
+cp "${icon_build_dir}/Assets.car" "${icon_build_dir}/AppIcon.icns" "${bundle_resources_dir}/"
+cp "${project_root}/macos/MenuBarIcon.png" "${bundle_resources_dir}/"
 
 /usr/bin/codesign \
   --force \

@@ -49,12 +49,13 @@ final class LifePortalLauncher: NSObject, NSApplicationDelegate {
         statusItem = NSStatusBar.system.statusItem(withLength: NSStatusItem.squareLength)
 
         if let button = statusItem.button {
-            let image = NSImage(
-                systemSymbolName: "square.grid.2x2.fill",
-                accessibilityDescription: "Lifepane"
-            )
-            image?.isTemplate = true
-            button.image = image
+            if let iconURL = Bundle.main.url(forResource: "MenuBarIcon", withExtension: "png"),
+               let image = NSImage(contentsOf: iconURL) {
+                image.size = NSSize(width: 18, height: 18)
+                image.isTemplate = true
+                image.accessibilityDescription = "Lifepane"
+                button.image = image
+            }
             button.toolTip = "Lifepane"
         }
 
