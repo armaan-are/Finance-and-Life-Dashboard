@@ -1,5 +1,5 @@
 <p align="center">
-  <img src="public/app-icon.png" width="88" height="88" alt="Lifepane logo">
+  <img src="public/app-icon.png" width="88" height="88" alt="Lifepane’s three teal panes on black">
 </p>
 
 <h1 align="center">Lifepane</h1>
