@@ -6,7 +6,7 @@
     <title>Lifepane</title>
     <link rel="icon" href="/favicon.png?v=lifepane-black" type="image/png">
     <link rel="apple-touch-icon" href="/app-icon.png?v=lifepane-black">
-    <link rel="stylesheet" href="/styles.css?v=20261108-work-flow-1">
+    <link rel="stylesheet" href="/styles.css?v=20261203-work-flow-order">
   </head>
   <body>
     <nav class="tab-bar" aria-label="Lifepane sections">
@@ -689,14 +689,17 @@
       <div class="sankey-transactions-summary" data-sankey-transactions-summary></div>
       <div class="sankey-transactions-list" data-sankey-transactions-list></div>
     </dialog>
-    <dialog class="budget-dialog sankey-dialog finance-sankey-dialog work-sankey-dialog" data-work-sankey-dialog>
-      <form class="budget-form" method="dialog">
+    <dialog class="budget-dialog sankey-dialog finance-sankey-dialog work-sankey-dialog" data-work-sankey-dialog aria-labelledby="work-flow-title">
+      <div class="budget-form">
         <div class="budget-dialog-head">
-          <h2>Application Flow</h2>
-          <button class="delete-row" type="button" data-close-work-sankey aria-label="Close application flow">x</button>
+          <h2>
+            <button class="work-flow-title" id="work-flow-title" type="button" title="Rename application flow">Application Flow</button>
+            <input class="work-flow-title-edit" type="text" maxlength="80" aria-label="Application flow title" hidden>
+          </h2>
+          <button class="delete-row" type="button" data-close-work-sankey aria-label="Close application flow" autofocus>x</button>
         </div>
         <div class="sankey-chart finance-sankey-chart" data-work-sankey-chart></div>
-      </form>
+      </div>
     </dialog>
     <dialog class="budget-dialog sankey-transactions-dialog" data-work-sankey-jobs-dialog>
       <div class="budget-dialog-head">
@@ -710,16 +713,16 @@
       <form class="budget-form" method="dialog" data-work-process-form>
         <div class="budget-dialog-head">
           <div>
-            <h2 id="work-process-title" data-work-process-title>Screening process</h2>
-            <p>Put this job’s screening rounds in the order they happen.</p>
+            <h2 id="work-process-title" data-work-process-title>Application stages</h2>
+            <p>Choose each stage, then drag the handles to reorder them.</p>
           </div>
-          <button class="delete-row" type="button" data-close-work-process aria-label="Close screening process">x</button>
+          <button class="delete-row" type="button" data-close-work-process aria-label="Close application stages">×</button>
         </div>
         <div class="work-process-list" data-work-process-list></div>
-        <button class="add-button work-process-add" type="button" data-add-work-process-stage>+ Add screening round</button>
+        <button class="add-button work-process-add" type="button" data-add-work-process-stage>+ Add stage</button>
         <div class="profile-form-actions work-process-actions">
           <span data-work-process-status aria-live="polite"></span>
-          <button class="add-button save-budget" type="submit">Save order</button>
+          <button class="add-button save-budget" type="submit">Save stages</button>
         </div>
       </form>
     </dialog>
@@ -1349,6 +1352,6 @@
     <script src="/vendor/d3/d3.min.js"></script>
     <script src="/vendor/d3-sankey/d3-sankey.min.js"></script>
     <script src="/local-classes.js"></script>
-    <script src="/app.js?v=20261108-work-flow-1"></script>
+    <script src="/app.js?v=20261203-work-flow-order"></script>
   </body>
 </html>

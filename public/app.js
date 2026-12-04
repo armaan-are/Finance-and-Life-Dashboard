@@ -160,6 +160,10 @@ const sankeyTransactionsSummary = document.querySelector("[data-sankey-transacti
 const sankeyTransactionsList = document.querySelector("[data-sankey-transactions-list]");
 const workSankeyDialog = document.querySelector("[data-work-sankey-dialog]");
 const workSankeyChart = document.querySelector("[data-work-sankey-chart]");
+const workSankeyTitle = document.querySelector(".work-flow-title");
+const workSankeyTitleEdit = document.querySelector(".work-flow-title-edit");
+const defaultWorkSankeyTitle = workSankeyTitle.textContent;
+const workSankeyTitleKey = "lifePortal.workFlowTitle";
 const workSankeyJobsDialog = document.querySelector("[data-work-sankey-jobs-dialog]");
 const workSankeyJobsTitle = document.querySelector("[data-work-sankey-jobs-title]");
 const workSankeyJobsSummary = document.querySelector("[data-work-sankey-jobs-summary]");
@@ -268,6 +272,13 @@ const summaryElements = {
   donutChart: document.querySelector("[data-donut-chart]")
 };
 const defaultWorkStatuses = ["Saved", "Applied", "Screen", "Interview", "Offer", "Rejected", "Withdrawn"];
+const workStageOptions = [
+  "Saved", "Applied", "Screen", "Recruiter Screen", "Phone Screen", "Technical Screen",
+  "Hiring Manager Screen", "Screen 2", "Assessment", "Take-home Assignment", "Interview",
+  "Interview 2", "Technical Interview", "Behavioral Interview", "Hiring Manager Interview",
+  "Panel Interview", "Final Interview", "Reference Check", "Background Check",
+  "Offer", "Rejected", "Withdrawn"
+];
 const workSummaryElements = {
   total: document.querySelector("[data-work-total]"),
   active: document.querySelector("[data-work-active]"),
@@ -2023,7 +2034,7 @@ function workProcessButton(row) {
   button.type = "button";
   button.textContent = `${stages.length} stage${stages.length === 1 ? "" : "s"}`;
   button.title = stages.join(" → ");
-  button.setAttribute("aria-label", `Edit screening process for ${row.company || "application"}`);
+  button.setAttribute("aria-label", `Edit application stages for ${row.company || "application"}`);
   button.addEventListener("click", () => openWorkProcessEditor(row));
   return button;
 }
@@ -2185,23 +2196,64 @@ function renderWork() {
   );
 }
 
+function moveWorkProcessStage(from, to) {
+  if (from === to) return;
+  const [stage] = editingWorkProcessStages.splice(from, 1);
+  editingWorkProcessStages.splice(to, 0, stage);
+  renderWorkProcessEditor();
+  workProcessList.children[to].querySelector("select").focus();
+}
+
 function renderWorkProcessEditor() {
+  const savedRow = financeData.workApplications.find((row) => row.id === editingWorkProcessId);
+  const savedStages = savedRow ? workProcessForRow(savedRow) : [];
+  const choices = [...new Set([...workStageOptions, ...savedStages])];
+  let draggedIndex = null;
   workProcessList.replaceChildren(
     ...editingWorkProcessStages.map((stage, index) => {
       const row = document.createElement("div");
       row.className = "work-process-stage";
-      const number = document.createElement("span");
-      number.className = "work-process-stage-number";
-      number.textContent = String(index + 1);
-      const input = document.createElement("input");
-      input.className = "ledger-input";
-      input.type = "text";
-      input.maxLength = 80;
-      input.value = stage;
-      input.placeholder = "Recruiter screen, technical screen…";
-      input.setAttribute("aria-label", `Stage ${index + 1}`);
-      input.addEventListener("input", () => {
-        editingWorkProcessStages[index] = input.value;
+      const handle = document.createElement("span");
+      handle.className = "work-process-stage-handle";
+      handle.textContent = "⠿";
+      handle.draggable = true;
+      handle.setAttribute("aria-hidden", "true");
+      handle.addEventListener("dragstart", (event) => {
+        draggedIndex = index;
+        event.dataTransfer.effectAllowed = "move";
+        event.dataTransfer.setData("text/plain", String(index));
+        event.dataTransfer.setDragImage(row, 14, 18);
+      });
+      handle.addEventListener("dragend", () => {
+        draggedIndex = null;
+        workProcessList.querySelector(".is-drop-target")?.classList.remove("is-drop-target");
+      });
+      row.addEventListener("dragover", (event) => {
+        if (draggedIndex === null || draggedIndex === index) return;
+        event.preventDefault();
+        event.dataTransfer.dropEffect = "move";
+        row.classList.add("is-drop-target");
+      });
+      row.addEventListener("dragleave", (event) => {
+        if (!row.contains(event.relatedTarget)) row.classList.remove("is-drop-target");
+      });
+      row.addEventListener("drop", (event) => {
+        if (draggedIndex === null) return;
+        event.preventDefault();
+        moveWorkProcessStage(draggedIndex, index);
+      });
+      const picker = document.createElement("select");
+      picker.className = "ledger-select";
+      picker.required = true;
+      picker.setAttribute("aria-label", `Stage ${index + 1}`);
+      const placeholder = new Option("Choose a stage", "");
+      placeholder.disabled = true;
+      picker.append(placeholder, ...choices.map((name) =>
+        new Option(workStageOptions.includes(name) ? name : `${name} (saved stage)`, name)
+      ));
+      picker.value = stage;
+      picker.addEventListener("change", () => {
+        editingWorkProcessStages[index] = picker.value;
       });
       const actions = document.createElement("div");
       actions.className = "work-process-stage-actions";
@@ -2211,20 +2263,14 @@ function renderWorkProcessEditor() {
       moveUp.textContent = "↑";
       moveUp.disabled = index === 0;
       moveUp.setAttribute("aria-label", `Move stage ${index + 1} up`);
-      moveUp.addEventListener("click", () => {
-        [editingWorkProcessStages[index - 1], editingWorkProcessStages[index]] = [editingWorkProcessStages[index], editingWorkProcessStages[index - 1]];
-        renderWorkProcessEditor();
-      });
+      moveUp.addEventListener("click", () => moveWorkProcessStage(index, index - 1));
       const moveDown = document.createElement("button");
       moveDown.className = "add-button";
       moveDown.type = "button";
       moveDown.textContent = "↓";
       moveDown.disabled = index === editingWorkProcessStages.length - 1;
       moveDown.setAttribute("aria-label", `Move stage ${index + 1} down`);
-      moveDown.addEventListener("click", () => {
-        [editingWorkProcessStages[index], editingWorkProcessStages[index + 1]] = [editingWorkProcessStages[index + 1], editingWorkProcessStages[index]];
-        renderWorkProcessEditor();
-      });
+      moveDown.addEventListener("click", () => moveWorkProcessStage(index, index + 1));
       const remove = document.createElement("button");
       remove.className = "delete-row";
       remove.type = "button";
@@ -2236,7 +2282,7 @@ function renderWorkProcessEditor() {
         renderWorkProcessEditor();
       });
       actions.append(moveUp, moveDown, remove);
-      row.append(number, input, actions);
+      row.append(handle, picker, actions);
       return row;
     })
   );
@@ -2245,52 +2291,70 @@ function renderWorkProcessEditor() {
 function openWorkProcessEditor(row) {
   editingWorkProcessId = row.id;
   editingWorkProcessStages = [...workProcessForRow(row)];
-  workProcessTitle.textContent = row.company ? `${row.company} screening process` : "Screening process";
+  workProcessTitle.textContent = row.company ? `${row.company} application stages` : "Application stages";
   workProcessStatus.textContent = "";
   renderWorkProcessEditor();
   workProcessDialog.showModal();
 }
 
-function workSankeyModel(rows) {
-  const nodeMap = new Map([["applications", { id: "applications", name: "Applications", kind: "pool", jobIds: new Set() }]]);
-  const linkMap = new Map();
-  const endings = [];
-  const stagesWithNextStep = new Set();
-  let maxDepth = 0;
-  for (const row of rows) {
-    const stages = workProcessForRow(row);
-    const visited = new Set();
-    let source = "applications";
-    nodeMap.get(source).jobIds.add(row.id);
-    for (const stage of stages) {
-      const target = `stage:${stage.replace(/\s+/g, " ").toLocaleLowerCase()}`;
-      // One application can visit a named stage only once in this flow.
-      if (visited.has(target)) continue;
-      visited.add(target);
-      if (!nodeMap.has(target)) nodeMap.set(target, { id: target, name: stage, kind: "stage", jobIds: new Set() });
-      nodeMap.get(target).jobIds.add(row.id);
-      const key = `${source}->${target}`;
-      if (!linkMap.has(key)) linkMap.set(key, { source, target, jobIds: new Set() });
-      linkMap.get(key).jobIds.add(row.id);
-      if (source !== "applications") stagesWithNextStep.add(source);
-      source = target;
+function workSankeyRoutes(rows) {
+  const names = new Map(workStageOptions.map((name) => [name.toLowerCase(), name]));
+  names.set("withdrew", "Withdrawn");
+  const routes = rows.map((row) => ({
+    row,
+    stages: workProcessForRow(row).map((stage) => {
+      const key = stage.replace(/\s+/g, " ").toLowerCase();
+      const name = names.get(key) || stage;
+      return { key: name.toLowerCase(), name };
+    })
+  }));
+  const prefixKey = (stages) => JSON.stringify(stages.map((stage) => stage.key));
+  const prefixes = new Set();
+  for (const { stages } of routes) {
+    for (let length = 1; length < stages.length; length++) {
+      prefixes.add(prefixKey(stages.slice(0, length)));
     }
-    endings.push({ row, source, depth: visited.size });
-    maxDepth = Math.max(maxDepth, visited.size);
   }
-  for (const { row, source, depth } of endings) {
-    if (!stagesWithNextStep.has(source) || ["Saved", "Offer", "Rejected", "Withdrawn"].includes(row.status)) continue;
-    const target = `no-response:${source}`;
-    if (!nodeMap.has(target)) nodeMap.set(target, { id: target, name: "No response", kind: "inferred", jobIds: new Set() });
-    nodeMap.get(target).jobIds.add(row.id);
-    const key = `${source}->${target}`;
-    if (!linkMap.has(key)) linkMap.set(key, { source, target, jobIds: new Set() });
-    linkMap.get(key).jobIds.add(row.id);
-    maxDepth = Math.max(maxDepth, depth + 1);
+  const showAppliedInRoot = routes.every(({ stages }) => stages[0].key === "applied")
+    && routes.some(({ stages }) => stages.length > 1);
+  const outcomes = new Set(["offer", "rejected", "withdrawn"]);
+  const finalStatuses = new Set(["Saved", "Offer", "Rejected", "Withdrawn"]);
+  for (const { row, stages } of routes) {
+    if (!outcomes.has(stages.at(-1).key) && prefixes.has(prefixKey(stages))) {
+      const name = finalStatuses.has(row.status) ? "Last recorded here" : "No response";
+      stages.push({ key: name.toLowerCase(), name, inferred: true });
+    }
+    if (showAppliedInRoot) stages.shift();
+  }
+  return routes;
+}
+
+function workSankeyModel(routes, groupByStep = false) {
+  const root = { id: "applications", name: "Applications", kind: "pool", jobIds: routes.map(({ row }) => row.id) };
+  const nodes = new Map([[root.id, root]]);
+  const links = new Map();
+  const continuing = new Set(routes.flatMap(({ stages }) => stages.slice(0, -1).map((stage) => stage.key)));
+  let maxDepth = 0;
+  for (const { row, stages } of routes) {
+    const occurrences = new Map();
+    let source = root.id;
+    for (const [step, stage] of stages.entries()) {
+      const occurrence = (occurrences.get(stage.key) || 0) + 1;
+      occurrences.set(stage.key, occurrence);
+      const kind = stage.inferred ? "inferred" : continuing.has(stage.key) ? "stage" : "outcome";
+      const id = JSON.stringify([stage.key, kind === "stage" && groupByStep ? step : occurrence]);
+      if (!nodes.has(id)) nodes.set(id, { id, name: stage.name, kind, jobIds: [] });
+      nodes.get(id).jobIds.push(row.id);
+      const key = JSON.stringify([source, id]);
+      if (!links.has(key)) links.set(key, { source, target: id, jobIds: [] });
+      links.get(key).jobIds.push(row.id);
+      source = id;
+    }
+    maxDepth = Math.max(maxDepth, stages.length);
   }
   return {
-    nodes: [...nodeMap.values()].map((node) => ({ ...node, jobIds: [...node.jobIds] })),
-    links: [...linkMap.values()].map((link) => ({ ...link, value: link.jobIds.size, jobIds: [...link.jobIds] })),
+    nodes: [...nodes.values()],
+    links: [...links.values()].map((link) => ({ ...link, value: link.jobIds.length })),
     maxDepth
   };
 }
@@ -2321,106 +2385,192 @@ function renderWorkSankey() {
   if (!rows.length) {
     const empty = document.createElement("div");
     empty.className = "builder-empty";
-    empty.textContent = "Add applications and screening rounds to build a flow.";
+    empty.textContent = "Add an application to see its flow.";
     workSankeyChart.append(empty);
     return;
   }
-
   if (!window.d3?.sankey) {
-    workSankeyChart.textContent = "Sankey library did not load.";
+    workSankeyChart.textContent = "The chart could not load.";
     return;
   }
-  const model = workSankeyModel(rows);
-  const width = Math.max(1100, workSankeyChart.clientWidth || 0, 390 + model.maxDepth * 190);
-  const height = Math.max(540, 160 + model.nodes.length * 58);
+
+  const routes = workSankeyRoutes(rows);
+  const isRejection = (link) => link.target.name === "Rejected";
+  const isScreen = (link) => /\bscreen\b/i.test(link.target.name);
+  const layout = (model) => {
+    const width = Math.max(880, workSankeyChart.clientWidth, 290 + model.maxDepth * 145);
+    const height = Math.max(560, workSankeyChart.clientHeight - 36);
+    const stageOrder = new Map(workStageOptions.map((name, index) => [name, index]));
+    stageOrder.set("Withdrawn", stageOrder.get("Interview 2"));
+    stageOrder.set("Interview 2", stageOrder.get("Interview 2") + 0.5);
+    const order = (node) => stageOrder.get(node.name) ?? stageOrder.size;
+    const priority = (node) => {
+      if (node.kind === "inferred" && node.name === "No response") return -3;
+      if (node.kind === "outcome" && node.name === "Rejected") return -2;
+      if (node.kind === "inferred") return -1;
+      return 0;
+    };
+    const sankey = d3.sankey()
+      .nodeId((node) => node.id)
+      .nodeAlign((node, columns) => {
+        if (node.kind === "inferred") return columns - 1;
+        if (node.kind === "outcome" && node.name === "Withdrawn") return Math.max(node.depth, columns - 2);
+        return node.depth;
+      })
+      .nodeSort((left, right) => priority(left) - priority(right)
+        || order(left) - order(right)
+        || left.name.localeCompare(right.name, undefined, { numeric: true }))
+      .nodeWidth(24)
+      .nodePadding(62)
+      .iterations(12)
+      .extent([[120, 62], [width - 178, height - 55]]);
+    const graph = sankey(model);
+    const ribbonScale = 0.68;
+    for (const node of graph.nodes) {
+      const band = (node.y1 - node.y0) * ribbonScale;
+      const lift = node.kind === "pool" ? height * 0.08 : node.name === "No response" ? height * 0.13 : 0;
+      node.y0 = Math.max(48, (node.y0 + node.y1 - band) / 2 - lift);
+      node.y1 = node.y0 + band;
+    }
+    for (const link of graph.links) link.width *= ribbonScale;
+    for (const node of graph.nodes) {
+      node.sourceLinks.sort((left, right) => left.target.y0 - right.target.y0);
+      const rejectedIndex = node.sourceLinks.findIndex(isRejection);
+      const screenIndex = node.sourceLinks.findLastIndex(isScreen);
+      if (rejectedIndex >= 0 && rejectedIndex < screenIndex) {
+        const [rejection] = node.sourceLinks.splice(rejectedIndex, 1);
+        node.sourceLinks.splice(screenIndex, 0, rejection);
+      }
+      node.targetLinks.sort((left, right) => left.source.y0 - right.source.y0);
+    }
+    sankey.update(graph);
+    return { ...graph, width, height };
+  };
+  let flow;
+  try {
+    flow = layout(workSankeyModel(routes));
+  } catch (error) {
+    if (error.message !== "circular link") throw error;
+    // A stage can follow different stages in different applications.
+    flow = layout(workSankeyModel(routes, true));
+  }
+
+  const { nodes, links, width, height } = flow;
   const svg = d3.select(workSankeyChart)
     .append("svg")
-    .attr("class", "finance-sankey-svg")
+    .attr("class", "finance-sankey-svg work-flow-svg")
     .attr("viewBox", `0 0 ${width} ${height}`)
     .style("width", `${width}px`)
     .attr("role", "group")
-    .attr("aria-label", "One Sankey chart showing the ordered screening process for every job application");
-  const graph = d3.sankey()
-    .nodeId((node) => node.id)
-    .nodeAlign(d3.sankeyLeft)
-    .nodeWidth(18)
-    .nodePadding(48)
-    .extent([[170, 54], [width - 190, height - 54]])({
-      nodes: model.nodes.map((node) => ({ ...node })),
-      links: model.links.map((link) => ({ ...link }))
-    });
-  const statusColor = (status) => {
-    const label = status.toLowerCase();
-    if (label.includes("offer")) return "#8fe39c";
-    if (label.includes("reject")) return "#e58b8b";
-    if (label.includes("withdraw")) return "#8a919a";
-    if (label === "no response") return "#8a919a";
-    if (label.includes("interview") || label.includes("final")) return "#c9a7ff";
-    if (label.includes("screen") || label.includes("assessment") || label.includes("test")) return "#7cc7ff";
-    if (label.includes("applied")) return "#9ffcdf";
-    if (label.includes("saved")) return "#aab2bd";
+    .attr("aria-label", "Application counts flowing between stages and outcomes");
+  const stageColor = (node) => {
+    const name = node.name.toLowerCase();
+    if (node.kind === "pool" || name === "applied") return "#9ffcdf";
+    if (node.kind === "inferred") return "#8a919a";
+    if (name.includes("offer")) return "#8fe39c";
+    if (name.includes("reject")) return "#e58b8b";
+    if (name.includes("withdraw")) return "#f6c978";
+    if (name.includes("interview") || name.includes("final")) return "#c9a7ff";
+    if (name.includes("screen") || name.includes("assessment") || name.includes("test")) return "#7cc7ff";
+    if (name === "saved") return "#aab2bd";
     return "#f6c978";
   };
-  svg.append("g")
-    .selectAll("path")
-    .data(graph.links)
-    .join("path")
-    .attr("class", "finance-sankey-link")
-    .classed("is-clickable", true)
+  const applicationCount = (count) => `${count} application${count === 1 ? "" : "s"}`;
+  const makeClickable = (selection, label) => selection
     .attr("role", "button")
     .attr("tabindex", "0")
-    .attr("aria-label", (link) => `${link.source.name} to ${link.target.name}: ${link.jobIds.length} application${link.jobIds.length === 1 ? "" : "s"}. Show jobs`)
-    .attr("d", d3.sankeyLinkHorizontal())
-    .attr("stroke", (link) => statusColor(link.target.name))
-    .attr("stroke-width", (link) => Math.max(1, link.width))
-    .on("click", (event, link) => {
-      event.stopPropagation();
-      openWorkSankeyJobs(`${link.source.name} → ${link.target.name}`, link.jobIds);
-    })
-    .on("keydown", (event, link) => {
+    .attr("aria-label", (datum) => `${label(datum)}: ${applicationCount(datum.jobIds.length)}. Show jobs`)
+    .on("click", (_, datum) => openWorkSankeyJobs(label(datum), datum.jobIds))
+    .on("keydown", (event, datum) => {
       if (event.key === "Enter" || event.key === " ") {
         event.preventDefault();
-        openWorkSankeyJobs(`${link.source.name} → ${link.target.name}`, link.jobIds);
-      }
-    })
-    .append("title")
-    .text((link) => `${link.source.name} → ${link.target.name}: ${link.value} application${link.value === 1 ? "" : "s"}`);
-  const nodes = svg.append("g")
-    .selectAll("g")
-    .data(graph.nodes)
-    .join("g")
-    .attr("class", "finance-sankey-node")
-    .classed("is-clickable", true)
-    .attr("role", "button")
-    .attr("tabindex", "0")
-    .attr("aria-label", (node) => `${node.name}: ${node.jobIds.length} application${node.jobIds.length === 1 ? "" : "s"}. Show jobs`)
-    .on("click", (event, node) => {
-      event.stopPropagation();
-      openWorkSankeyJobs(node.name, node.jobIds);
-    })
-    .on("keydown", (event, node) => {
-      if (event.key === "Enter" || event.key === " ") {
-        event.preventDefault();
-        openWorkSankeyJobs(node.name, node.jobIds);
+        openWorkSankeyJobs(label(datum), datum.jobIds);
       }
     });
-  nodes.append("rect")
+
+  const muted = (link) => link.target.kind === "inferred";
+  const ribbons = [...links].sort((left, right) => Number(muted(right)) - Number(muted(left)) || right.width - left.width);
+  // Keep the screen ribbon visible where branches from the same node cross.
+  for (const rejection of links.filter(isRejection)) {
+    const index = ribbons.indexOf(rejection);
+    const screenIndex = ribbons.findIndex((link) => link.source === rejection.source && isScreen(link));
+    if (screenIndex >= 0 && screenIndex < index) {
+      ribbons.splice(index, 1);
+      ribbons.splice(screenIndex, 0, rejection);
+    }
+  }
+  const defs = svg.append("defs");
+  for (const [index, link] of ribbons.entries()) {
+    const x0 = link.source.x1;
+    const x1 = link.target.x0;
+    const mid = (x0 + x1) / 2;
+    const half = Math.max(1.25, link.width / 2);
+    const top0 = link.y0 - half;
+    const top1 = link.y1 - half;
+    const bottom0 = link.y0 + half;
+    const bottom1 = link.y1 + half;
+    link.top = Math.min(top0, top1);
+    link.bottom = Math.max(bottom0, bottom1);
+    link.path = `M${x0},${top0} C${mid},${top0} ${mid},${top1} ${x1},${top1}
+      L${x1},${bottom1} C${mid},${bottom1} ${mid},${bottom0} ${x0},${bottom0} Z`;
+    link.pathId = `work-ribbon-${index}`;
+    defs.append("path").attr("id", link.pathId).attr("d", link.path);
+  }
+  // Separate intersecting ribbons so their colors never blend.
+  for (const [index, link] of ribbons.entries()) {
+    const inFront = ribbons.slice(index + 1).filter((other) => (
+      link.source.x1 < other.target.x0 && other.source.x1 < link.target.x0
+      && link.top < other.bottom + 2 && other.top < link.bottom + 2
+    ));
+    if (!inFront.length) continue;
+    link.mask = `work-ribbon-mask-${index}`;
+    const mask = defs.append("mask").attr("id", link.mask).attr("maskUnits", "userSpaceOnUse")
+      .attr("x", 0).attr("y", 0).attr("width", width).attr("height", height);
+    mask.append("rect").attr("width", width).attr("height", height).attr("fill", "white");
+    mask.selectAll("use").data(inFront).join("use")
+      .attr("href", (other) => `#${other.pathId}`)
+      .attr("fill", "black").attr("stroke", "black").attr("stroke-width", 3);
+  }
+  const linkLabel = (link) => `${link.source.name} → ${link.target.name}`;
+  const paths = svg.append("g").selectAll("path").data(ribbons).join("path")
+    .attr("class", "work-flow-ribbon")
+    .classed("work-flow-ribbon-muted", muted)
+    .attr("d", (link) => link.path)
+    .attr("fill", (link) => stageColor(link.target))
+    .attr("mask", (link) => link.mask ? `url(#${link.mask})` : null);
+  makeClickable(paths, linkLabel);
+  paths.append("title").text((link) => `${linkLabel(link)} · ${applicationCount(link.value)}`);
+
+  const stages = svg.append("g").selectAll("g").data(nodes).join("g")
+    .attr("class", "work-flow-node");
+  makeClickable(stages, (node) => node.name);
+  stages.append("rect")
     .attr("x", (node) => node.x0)
-    .attr("y", (node) => node.y0)
-    .attr("height", (node) => Math.max(1, node.y1 - node.y0))
+    .attr("y", (node) => (node.y0 + node.y1 - Math.max(2.5, node.y1 - node.y0)) / 2)
+    .attr("height", (node) => Math.max(2.5, node.y1 - node.y0))
     .attr("width", (node) => node.x1 - node.x0)
-    .attr("fill", (node) => node.kind === "pool" ? "#ffffff" : statusColor(node.name));
-  nodes.append("text")
-    .attr("x", (node) => node.kind === "pool" ? node.x0 - 14 : node.x1 + 14)
-    .attr("y", (node) => (node.y0 + node.y1) / 2 - 5)
-    .attr("text-anchor", (node) => node.kind === "pool" ? "end" : "start")
-    .text((node) => node.name);
-  nodes.append("text")
-    .attr("class", "finance-sankey-value")
-    .attr("x", (node) => node.kind === "pool" ? node.x0 - 14 : node.x1 + 14)
-    .attr("y", (node) => (node.y0 + node.y1) / 2 + 11)
-    .attr("text-anchor", (node) => node.kind === "pool" ? "end" : "start")
-    .text((node) => `${node.jobIds.length} application${node.jobIds.length === 1 ? "" : "s"}`);
+    .attr("fill", stageColor);
+  stages.append("title").text((node) => `${node.name} · ${applicationCount(node.jobIds.length)}`);
+  const labelX = (node) => node.kind === "pool" ? node.x0 - 13 : node.x1 + 13;
+  const center = (node) => (node.y0 + node.y1) / 2;
+  const anchor = (node) => node.kind === "pool" ? "end" : "start";
+  stages.append("text")
+    .attr("class", "work-flow-number")
+    .attr("x", labelX).attr("y", (node) => center(node) - 2)
+    .attr("text-anchor", anchor)
+    .text((node) => node.jobIds.length);
+  stages.append("text")
+    .attr("class", "work-flow-name")
+    .attr("x", labelX).attr("y", (node) => center(node) + 19)
+    .attr("text-anchor", anchor)
+    .text((node) => node.name)
+    .each(function (node) {
+      const limit = Math.min(145, node.kind === "pool" ? node.x0 - 22 : width - labelX(node) - 10);
+      let length = node.name.length;
+      while (this.getComputedTextLength() > limit && length > 0) {
+        this.textContent = `${node.name.slice(0, --length)}…`;
+      }
+    });
 }
 
 function updateInternshipNotification() {
@@ -6221,8 +6371,36 @@ workSearch.addEventListener("input", () => {
 });
 
 document.querySelector("[data-open-work-sankey]").addEventListener("click", () => {
+  workSankeyTitle.textContent = localStorage.getItem(workSankeyTitleKey) || defaultWorkSankeyTitle;
   workSankeyDialog.showModal();
   requestAnimationFrame(() => renderWorkSankey());
+});
+
+workSankeyTitle.addEventListener("click", () => {
+  workSankeyTitleEdit.value = workSankeyTitle.textContent;
+  workSankeyTitleEdit.hidden = false;
+  workSankeyTitle.hidden = true;
+  workSankeyTitleEdit.focus();
+  workSankeyTitleEdit.select();
+});
+
+function finishWorkSankeyRename(save, restoreFocus = false) {
+  if (workSankeyTitleEdit.hidden) return;
+  if (save) {
+    const title = workSankeyTitleEdit.value.trim() || defaultWorkSankeyTitle;
+    localStorage.setItem(workSankeyTitleKey, title);
+    workSankeyTitle.textContent = title;
+  }
+  workSankeyTitle.hidden = false;
+  workSankeyTitleEdit.hidden = true;
+  if (restoreFocus) workSankeyTitle.focus();
+}
+
+workSankeyTitleEdit.addEventListener("blur", () => finishWorkSankeyRename(true));
+workSankeyTitleEdit.addEventListener("keydown", (event) => {
+  if (event.isComposing || !["Enter", "Escape"].includes(event.key)) return;
+  event.preventDefault();
+  finishWorkSankeyRename(event.key === "Enter", true);
 });
 
 document.querySelector("[data-close-work-sankey]").addEventListener("click", () => {
@@ -6242,18 +6420,15 @@ document.querySelector("[data-add-work-process-stage]").addEventListener("click"
     workProcessStatus.textContent = "A process can have up to 20 stages.";
     return;
   }
-  editingWorkProcessStages.push(`Screen ${editingWorkProcessStages.filter((stage) => /screen/i.test(stage)).length + 1}`);
+  editingWorkProcessStages.push("");
+  workProcessStatus.textContent = "";
   renderWorkProcessEditor();
-  workProcessList.querySelector(".work-process-stage:last-child input")?.focus();
+  workProcessList.lastElementChild.querySelector("select").focus();
 });
 
 workProcessForm.addEventListener("submit", async (event) => {
   event.preventDefault();
-  const process = editingWorkProcessStages.map((stage) => stage.trim()).filter(Boolean);
-  if (!process.length) {
-    workProcessStatus.textContent = "Keep at least one named stage.";
-    return;
-  }
+  const process = [...editingWorkProcessStages];
   workProcessStatus.textContent = "Saving…";
   try {
     const result = await api(`/api/work/applications/${editingWorkProcessId}`, {
@@ -6646,6 +6821,9 @@ sankeySimulationForm.addEventListener("submit", (event) => {
 window.addEventListener("resize", () => {
   if (financeSankeyDialog?.open) {
     renderFinanceSankey();
+  }
+  if (workSankeyDialog.open) {
+    renderWorkSankey();
   }
 });
 

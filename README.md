@@ -17,7 +17,7 @@ Lifepane stores its primary data in local SQLite, serves a lightweight browser i
 - Assets, net worth, connected accounts, investment allocation, cost basis, and return tracking
 - Student-loan interest, graduation-aware debt projections, and credit-card liabilities
 - Accounting equation, ratios, trial balance, statements, adjustments, and journal entries
-- Work-application pipeline with deadlines, status history, search, and flow visualization
+- Work-application tracker with deadlines, search, reorderable stages, and an interactive Application Flow chart
 - Internship discovery with recent-listing filters and saved application tracking
 - Reusable Classes pages with course creation, JSON imports, lessons, and practice questions
 - Personal profile with occupations, education, social links, preferences, and photo cropping
@@ -100,6 +100,12 @@ The interactive CLI shows monthly income and spending, recent activity, budgets,
 
 The app creates `data/life-portal.sqlite` on first run. The legacy filename is retained so existing Life Portal installations keep their data after upgrading to Lifepane. Keep `.env` and `data/` private.
 
+### Application Flow
+
+Open **Work** and choose **Flow** to see how applications move through stages and outcomes. Each ribbon’s width shows how many applications followed that path. Select a stage or ribbon to see the applications it represents. Select the chart title to rename it for this browser.
+
+To edit a role’s path, select its stage count in the work table. Choose stages from the dropdowns, then drag the handles or use the arrow buttons to reorder them. Choose **Save stages** when finished.
+
 ## Classes
 
 Open **Classes** to create a course, copy its course-generation prompt, and import the JSON produced from your own materials. Lessons and practice questions are saved in this browser's local storage; they are separate from SQLite and are not synced between browsers.
@@ -118,11 +124,12 @@ Optional browser integration tests require Google Chrome and additional applicat
 
 ## macOS app
 
-Build the lightweight native launcher with Xcode 26 or later:
+Install the Node.js dependencies and build the native launcher with Xcode 26 or later.
 
 ```sh
-chmod +x scripts/build-macos-app.sh
-scripts/build-macos-app.sh
+npm ci
+zsh scripts/build-macos-app.sh
+codesign --verify --strict dist/Lifepane.app
 ```
 
 Open `dist/Lifepane.app`. It starts the local server, opens Lifepane in the default browser, stays available from its Dock icon, and adds a monochrome version of the Lifepane icon to the menu bar. Clicking the Dock icon again reopens the app. Use the menu to open Lifepane or choose **Stop Server & Quit**.

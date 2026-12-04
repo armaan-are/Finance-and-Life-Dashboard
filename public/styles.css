@@ -1856,14 +1856,93 @@ h2 {
   overflow: auto;
 }
 
-.work-process-dialog {
-  width: min(580px, calc(100vw - 32px));
+.work-flow-ribbon {
+  fill-opacity: 0.36;
+  cursor: pointer;
+}
+
+.work-flow-ribbon-muted {
+  fill-opacity: 0.30;
+}
+
+.work-flow-ribbon:hover,
+.work-flow-ribbon:focus-visible {
+  fill-opacity: 0.62;
+}
+
+.work-flow-node {
+  cursor: pointer;
+}
+
+.work-flow-node text {
+  paint-order: stroke fill;
+  stroke: var(--page);
+  stroke-width: 5px;
+  stroke-linejoin: round;
+  letter-spacing: 0;
+}
+
+.work-flow-number {
+  fill: var(--text-active);
+  font-size: 30px;
+  font-weight: 500;
+  font-variant-numeric: tabular-nums;
+}
+
+.work-flow-name {
+  fill: var(--text-muted);
+  font-size: 14px;
+}
+
+.work-flow-node:hover .work-flow-name,
+.work-flow-node:focus-visible .work-flow-name {
+  fill: var(--text-active);
+}
+
+.work-sankey-dialog .budget-dialog-head h2 {
+  min-width: 0;
+}
+
+.work-flow-title,
+.work-flow-title-edit {
+  max-width: 100%;
+  border: 0;
+  padding: 0;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+}
+
+.work-flow-title {
+  cursor: pointer;
+  text-align: left;
+  overflow-wrap: anywhere;
+}
+
+.work-flow-title:hover {
+  text-decoration: underline dotted;
+  text-underline-offset: 4px;
+}
+
+.work-flow-title-edit {
+  width: min(540px, 65vw);
+  outline: none;
+  box-shadow: 0 1px 0 var(--aquamarine);
+}
+
+.work-process-dialog h2 {
+  margin: 0;
+  font-size: 1.125rem;
 }
 
 .work-process-dialog .budget-dialog-head p {
   margin: 5px 0 0;
-  color: #667085;
+  color: var(--text-muted);
   font-size: 13px;
+}
+
+.work-process-dialog {
+  width: min(580px, calc(100vw - 32px));
 }
 
 .work-process-list {
@@ -1874,16 +1953,35 @@ h2 {
 
 .work-process-stage {
   display: grid;
-  grid-template-columns: 28px minmax(0, 1fr) auto;
-  gap: 8px;
+  grid-template-columns: 26px minmax(0, 1fr) auto;
+  gap: 5px;
   align-items: center;
+  border-radius: 8px;
+  background: var(--tab-active);
+  padding: 4px;
 }
 
-.work-process-stage-number {
-  color: #7b8494;
-  font-size: 12px;
-  font-weight: 700;
-  text-align: center;
+.work-process-stage.is-drop-target {
+  outline: 1px dashed var(--aquamarine);
+}
+
+.work-process-stage-handle {
+  display: grid;
+  min-height: 34px;
+  place-items: center;
+  color: var(--text-muted);
+  font-size: 17px;
+  cursor: grab;
+  user-select: none;
+}
+
+.work-process-stage-handle:active {
+  cursor: grabbing;
+}
+
+.work-process-stage .ledger-select {
+  width: 100%;
+  min-width: 0;
 }
 
 .work-process-stage-actions {
